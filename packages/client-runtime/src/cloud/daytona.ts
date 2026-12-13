@@ -5,7 +5,7 @@ import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
 
 const sandboxes = "https://app.daytona.io/api/sandbox";
 const snapshots = "https://app.daytona.io/api/snapshots";
-const DEFAULT_SNAPSHOT = "t3code-v1";
+const DEFAULT_SNAPSHOT = "t3code-v2";
 // The most a default Daytona organization allows one sandbox, and enough for the desktop stack.
 const RESOURCES = { cpu: 2, memory: 4, disk: 8 };
 // Image builds take minutes, so poll for up to 20 minutes before giving up.

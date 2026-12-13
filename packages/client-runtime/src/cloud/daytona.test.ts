@@ -39,7 +39,7 @@ function fakeDaytona(routes: Record<string, ReadonlyArray<Reply | (() => Reply)>
   };
 }
 
-const snapshotRoute = "GET /api/snapshots/t3code-v1";
+const snapshotRoute = "GET /api/snapshots/t3code-v2";
 const input = { name: sandbox.name, autoStopInterval: 45 };
 
 describe("Daytona environment image", () => {
@@ -60,7 +60,7 @@ describe("Daytona environment image", () => {
       labels: sandbox.labels,
       public: false,
       user: "daytona",
-      snapshot: "t3code-v1",
+      snapshot: "t3code-v2",
       autoStopInterval: 45,
     });
     expect(daytona.request.mock.calls[1]![1]).toMatchObject({
@@ -135,14 +135,24 @@ describe("Daytona environment image", () => {
       "POST /api/sandbox",
     ]);
     expect(daytona.bodyOf("POST /api/snapshots")).toEqual({
-      name: "t3code-v1",
+      name: "t3code-v2",
       buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE },
       cpu: 2,
       memory: 4,
       disk: 8,
     });
-    expect(daytona.bodyOf("POST /api/sandbox")).toMatchObject({ snapshot: "t3code-v1" });
+    expect(daytona.bodyOf("POST /api/sandbox")).toMatchObject({ snapshot: "t3code-v2" });
     expect(preparing).toHaveBeenCalledOnce();
+    // The image Daytona builds sends GitHub ssh URLs over https, as Daytona blocks outbound SSH.
+    const { buildInfo } = daytona.bodyOf("POST /api/snapshots") as {
+      buildInfo: { dockerfileContent: string };
+    };
+    expect(buildInfo.dockerfileContent).toContain(
+      'git config --system url."https://github.com/".insteadOf "git@github.com:"',
+    );
+    expect(buildInfo.dockerfileContent).toContain(
+      'git config --system --add url."https://github.com/".insteadOf "ssh://git@github.com/"',
+    );
   });
 
   it.each([401, 403])(

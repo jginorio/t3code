@@ -5,7 +5,8 @@ const SERVER_PORT = 3773;
 const BOOTSTRAP = `set -eu
 ready() { curl -fsS --max-time 2 http://127.0.0.1:3773/.well-known/t3/environment 2>/dev/null; }
 if ! ready; then
-  T3CODE_ENVIRONMENT_MACHINE_KIND=cloud nohup t3 serve --host 0.0.0.0 --port 3773 </dev/null >/dev/null 2>&1 &
+  # Any ssh git URL the image does not rewrite fails fast instead of hanging.
+  GIT_SSH_COMMAND="ssh -o ConnectTimeout=5 -o BatchMode=yes" T3CODE_ENVIRONMENT_MACHINE_KIND=cloud nohup t3 serve --host 0.0.0.0 --port 3773 </dev/null >/dev/null 2>&1 &
   for i in $(seq 1 30); do
     sleep 1
     if ready; then exit 0; fi

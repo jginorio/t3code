@@ -68,6 +68,15 @@ describe("device cloud operations", () => {
     );
   });
 
+  it("starts the server with a fast-failing ssh for git URLs the image does not rewrite", async () => {
+    const { machines, provider } = setup("running", "fast-ssh");
+    await machines.create({ name: "Workspace", autoStopInterval: 30 });
+    const bootstrap = provider.exec.mock.calls
+      .map(([, command]) => command)
+      .find((command) => command.includes("t3 serve --host 0.0.0.0 --port 3773"));
+    expect(bootstrap).toContain('GIT_SSH_COMMAND="ssh -o ConnectTimeout=5 -o BatchMode=yes"');
+  });
+
   it("binds a new machine to its thread and resolves to its environment once paired", async () => {
     const { machines, provider, platform } = setup("running", "bound-thread");
     const environmentId = await machines.create({

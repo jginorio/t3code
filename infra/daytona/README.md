@@ -13,11 +13,11 @@ receives only its text, with no build context.
 
 ## How the image is provisioned
 
-For the default snapshot name `t3code-v1`, `create()` takes the first path that works:
+For the default snapshot name `t3code-v2`, `create()` takes the first path that works:
 
 1. **The snapshot exists and is active.** The sandbox is created from it, with no build.
    If it is still building, T3 Code waits for it.
-2. **The snapshot is missing and the API key has `write:snapshots`.** T3 Code creates `t3code-v1`
+2. **The snapshot is missing and the API key has `write:snapshots`.** T3 Code creates `t3code-v2`
    from the embedded Dockerfile, waits for it, then creates the sandbox from it. Every later
    machine takes path 1.
 3. **The key lacks `write:snapshots`** (Daytona answers `401` or `403`), or the snapshot cannot be
@@ -29,13 +29,13 @@ faster. An operator who prefers to manage the snapshot can still create it ahead
 then applies.
 
 ```sh
-daytona-v0 snapshot create t3code-v1 --dockerfile infra/daytona/Dockerfile
+daytona-v0 snapshot create t3code-v2 --dockerfile infra/daytona/Dockerfile
 ```
 
 Build the image locally from the repository root to check the pinned tools and CLI flags:
 
 ```sh
-docker build --platform linux/amd64 -t t3code-v1 infra/daytona
+docker build --platform linux/amd64 -t t3code-v2 infra/daytona
 ```
 
 ## What the image contains
@@ -44,6 +44,12 @@ The image runs as `daytona` without sudo, with `T3CODE_CLOUD_MANAGED=1`. The ser
 and Claude Code, Codex and GitHub CLI (`/opt/t3-tools/bin`) are linked into `/usr/local/bin`.
 Keep credentials, checkouts and user state out of the image. When updating the pins, also refresh
 the release checksums for T3 and GitHub CLI.
+
+Daytona blocks outbound SSH (TCP 22), so a `git@github.com:` fetch, such as the Cursor SDK plugin
+sync that Grok Build runs first, would hang until it times out. The image rewrites those URLs to
+HTTPS in `/etc/gitconfig`, outside the home volume, and the desktop starts `t3 serve` with
+`GIT_SSH_COMMAND` set to a short-timeout, non-interactive `ssh` so any other ssh URL fails fast.
+The snapshot name is bumped (`t3code-v2`) whenever the image changes, so an older one is not reused.
 
 The desktop runtime starts T3 on port 3773 through Daytona execution and starts
 [Computer Use](https://www.daytona.io/docs/en/vnc-access/) on demand. Keep the sandbox private.
