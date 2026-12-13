@@ -1123,6 +1123,13 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopDaytonaRequest = Schema.Struct({
+  method: Schema.Literals(["GET", "POST", "DELETE"]),
+  url: Schema.String,
+  body: Schema.optionalKey(Schema.String),
+});
+export type DesktopDaytonaRequest = typeof DesktopDaytonaRequest.Type;
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1175,6 +1182,16 @@ export interface DesktopBridge {
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
+  readonly cloudMachines?: boolean;
+  hasDaytonaApiKey?: () => Promise<boolean>;
+  requestDaytona?: (request: DesktopDaytonaRequest) => Promise<string>;
+  writeDaytonaApiKey?: (key: string | null) => Promise<void>;
+  forwardDaytonaPort?: (input: {
+    readonly machineId: string;
+    readonly token: string;
+    readonly port: number;
+  }) => Promise<number>;
+  closeDaytonaForward?: (machineId: string) => Promise<void>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;

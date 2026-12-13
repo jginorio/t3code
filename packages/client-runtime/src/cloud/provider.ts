@@ -1,0 +1,38 @@
+export interface CloudMachine {
+  readonly id: string;
+  readonly name: string;
+  readonly state: "running" | "stopped" | "paused" | "starting" | "stopping" | "error";
+}
+
+type MachineAction = (id: string, signal: AbortSignal) => Promise<void>;
+
+export interface CloudMachineProvider {
+  readonly id: string;
+  list(signal: AbortSignal): Promise<readonly CloudMachine[]>;
+  create(
+    input: { name: string; autoStopInterval: number },
+    signal: AbortSignal,
+  ): Promise<CloudMachine>;
+  status(id: string, signal: AbortSignal): Promise<CloudMachine>;
+  start: MachineAction;
+  stop: MachineAction;
+  destroy: MachineAction;
+  pause?: MachineAction;
+  resume?: MachineAction;
+  exec(id: string, command: string, signal: AbortSignal): Promise<string>;
+  getConnection(id: string, port: number, signal: AbortSignal): Promise<string>;
+  desktop?(id: string, signal: AbortSignal): Promise<string>;
+  sshAccess?(id: string, signal: AbortSignal): Promise<string>;
+}
+
+export function cloudMachineRegistry(providers: readonly CloudMachineProvider[]) {
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  if (byId.size !== providers.length) throw new Error("Duplicate cloud provider");
+  return {
+    get(id: string) {
+      const provider = byId.get(id);
+      if (!provider) throw new Error("Unavailable cloud provider");
+      return provider;
+    },
+  };
+}

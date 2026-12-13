@@ -23448,5 +23448,31 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " em cache"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nenhuma opção selecionada"
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "ef47854ab3206640": "Pareando…",
+  "e71a2cbf7fd9109f": "Excluindo máquina…",
+  "9ce625218d3c4215": "Abrindo prévia…",
+  "69608b2fd5567a53": "Abrindo área de trabalho…",
+  "101c97ddeafaf750": "Encaminhando porta…",
+  "271eb2248a1acc99": [
+    "Excluir ",
+    ["name"],
+    "? Isso excluirá permanentemente a máquina e todos os arquivos dela."
+  ],
+  "1bfb7572e901dd96": "Execute máquinas Linux na sua conta Daytona. Sua chave de API é salva neste dispositivo.",
+  "5614fc1cb566f2eb": "Chave de API da Daytona",
+  "d399df337e6da2f1": ["Porta local: ", ["port"]],
+  "a966509150ab509d": "A solicitação à Daytona falhou. Verifique sua chave de API e tente novamente.",
+  "27721359ef9e074f": "Ainda não há máquinas na nuvem.",
+  "6ebd1f0bf00faac0": "Remover a chave não interromperá as máquinas em execução.",
+  "bd07fd81b77ea5a1": "Limite de inatividade (min)",
+  "baaf07d893736ec8": "Criar",
+  "c9ddb411f9f242e5": "Abrir",
+  "886e32a9e9157a44": "Área de trabalho VNC",
+  "d0386c52e5b0093b": "Excluir…",
+  "f62d619f316ff073": "Porta (3000–9999)",
+  "22697c72cdb4ac1f": "Encaminhar via SSH",
+  "d01299e77330eac4": "Fechar túnel",
+  "a3dfb4e563c4d137": "Máquinas na nuvem da Daytona",
+  "55772c904934eb2c": "linux sandbox chave api vnc área de trabalho ssh encaminhamento de porta prévia"
 }

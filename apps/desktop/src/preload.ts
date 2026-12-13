@@ -206,6 +206,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  cloudMachines: true,
+  hasDaytonaApiKey: () => ipcRenderer.invoke(IpcChannels.HAS_DAYTONA_API_KEY_CHANNEL),
+  requestDaytona: (request) => ipcRenderer.invoke(IpcChannels.REQUEST_DAYTONA_CHANNEL, request),
+  writeDaytonaApiKey: (key) => ipcRenderer.invoke(IpcChannels.WRITE_DAYTONA_API_KEY_CHANNEL, key),
+  forwardDaytonaPort: (input) =>
+    ipcRenderer.invoke(IpcChannels.FORWARD_DAYTONA_PORT_CHANNEL, input),
+  closeDaytonaForward: (machineId) =>
+    ipcRenderer.invoke(IpcChannels.CLOSE_DAYTONA_FORWARD_CHANNEL, machineId),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>

@@ -15,11 +15,20 @@ export const connectPairing = createRuntimeCommand(connectionAtomRuntime, {
   scheduler: onboardingScheduler,
   concurrency: {
     mode: "singleFlight",
-    key: (input: ConnectionOnboarding.PairingConnectionInput) => JSON.stringify(input),
+    key: (input: ConnectionOnboarding.PairingConnectionInput) =>
+      JSON.stringify(input.cloudMachine ?? input),
   },
   execute: (input: ConnectionOnboarding.PairingConnectionInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
+    ),
+});
+
+export const refreshCloudRoute = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:refresh-cloud-route",
+  execute: (input: ConnectionOnboarding.BearerConnectionUpdateInput) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.updateBearer(input)),
     ),
 });
 

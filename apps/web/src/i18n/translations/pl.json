@@ -25089,5 +25089,31 @@
   "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
   "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nic nie wybrano"
+  "eaf3beb8101eccd9": "Nic nie wybrano",
+  "ef47854ab3206640": "Parowanie…",
+  "e71a2cbf7fd9109f": "Usuwanie maszyny…",
+  "9ce625218d3c4215": "Otwieranie podglądu…",
+  "69608b2fd5567a53": "Otwieranie pulpitu…",
+  "101c97ddeafaf750": "Przekierowywanie portu…",
+  "271eb2248a1acc99": [
+    "Usunąć maszynę ",
+    ["name"],
+    "? Ta operacja trwale usunie maszynę i wszystkie jej pliki."
+  ],
+  "1bfb7572e901dd96": "Uruchamiaj maszyny z systemem Linux na swoim koncie Daytona. Klucz API jest zapisywany na tym urządzeniu.",
+  "5614fc1cb566f2eb": "Klucz API Daytona",
+  "d399df337e6da2f1": ["Port lokalny: ", ["port"]],
+  "a966509150ab509d": "Żądanie do Daytona nie powiodło się. Sprawdź klucz API i spróbuj ponownie.",
+  "27721359ef9e074f": "Nie ma jeszcze maszyn w chmurze.",
+  "6ebd1f0bf00faac0": "Usunięcie klucza nie zatrzyma uruchomionych maszyn.",
+  "bd07fd81b77ea5a1": "Limit bezczynności (min)",
+  "baaf07d893736ec8": "Utwórz",
+  "c9ddb411f9f242e5": "Otwórz",
+  "886e32a9e9157a44": "Pulpit VNC",
+  "d0386c52e5b0093b": "Usuń…",
+  "f62d619f316ff073": "Port (3000–9999)",
+  "22697c72cdb4ac1f": "Przekieruj przez SSH",
+  "d01299e77330eac4": "Zamknij tunel",
+  "a3dfb4e563c4d137": "Maszyny w chmurze Daytona",
+  "55772c904934eb2c": "linux piaskownica klucz api vnc pulpit ssh przekierowanie portów podgląd"
 }

@@ -23139,5 +23139,31 @@
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
-  "eaf3beb8101eccd9": "None selected"
+  "eaf3beb8101eccd9": "None selected",
+  "ef47854ab3206640": "Pairing…",
+  "e71a2cbf7fd9109f": "Destroying machine…",
+  "9ce625218d3c4215": "Opening preview…",
+  "69608b2fd5567a53": "Opening desktop…",
+  "101c97ddeafaf750": "Forwarding port…",
+  "271eb2248a1acc99": [
+    "Destroy ",
+    ["name"],
+    "? This permanently deletes the machine and all its files."
+  ],
+  "1bfb7572e901dd96": "Run Linux machines in your Daytona account. Your API key is saved on this device.",
+  "5614fc1cb566f2eb": "Daytona API key",
+  "d399df337e6da2f1": ["Local port: ", ["port"]],
+  "a966509150ab509d": "Daytona request failed. Check your API key and try again.",
+  "27721359ef9e074f": "No cloud machines yet.",
+  "6ebd1f0bf00faac0": "Removing the key won't stop running machines.",
+  "bd07fd81b77ea5a1": "Idle timeout (min)",
+  "baaf07d893736ec8": "Create",
+  "c9ddb411f9f242e5": "Open",
+  "886e32a9e9157a44": "VNC desktop",
+  "d0386c52e5b0093b": "Destroy…",
+  "f62d619f316ff073": "Port (3000–9999)",
+  "22697c72cdb4ac1f": "Forward via SSH",
+  "d01299e77330eac4": "Close tunnel",
+  "a3dfb4e563c4d137": "Daytona cloud machines",
+  "55772c904934eb2c": "linux sandbox api key vnc desktop ssh port forwarding preview"
 }

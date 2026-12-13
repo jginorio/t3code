@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { createCloudMachines } from "./operations.ts";
+import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
+
+function setup(initial: CloudMachine["state"] = "running") {
+  let machine: CloudMachine = { id: "box", name: "Workspace", state: initial };
+  const start = async () => {
+    machine = { ...machine, state: "running" };
+  };
+  let removed = false;
+  const provider = {
+    id: "fake",
+    list: async () => (removed ? [] : [machine]),
+    status: async () => machine,
+    start: vi.fn(start),
+    resume: vi.fn(start),
+    stop: vi.fn(async () => {
+      machine = { ...machine, state: "stopped" };
+    }),
+    destroy: async () => {
+      removed = true;
+    },
+    create: vi.fn(async () => machine),
+    exec: vi.fn(async (_id: string, command: string) => {
+      if (command.includes("t3 serve --host 0.0.0.0 --port 3773"))
+        return JSON.stringify({ environmentId: "env" });
+      if (command === "t3 auth pairing create --json")
+        return JSON.stringify({ id: "issuance", credential: "synthetic" });
+      throw new Error("Unexpected command");
+    }),
+    getConnection: vi.fn(async (_id: string, port: number) => `https://${port}.example.test`),
+    desktop: async () => "https://desktop.example.test",
+    sshAccess: async () => "temporary",
+  } satisfies CloudMachineProvider;
+  const platform = {
+    provider: async () => provider,
+    saveKey: async () => {},
+    reconnect: vi.fn(async () => false),
+    pair: vi.fn(async () => {}),
+    forget: vi.fn(async () => {}),
+    openExternal: vi.fn(async () => {}),
+    forward: vi.fn(async () => 4500),
+    closeForward: vi.fn(async () => {}),
+  };
+  return { provider, platform, machines: createCloudMachines(platform) };
+}
+
+describe("device cloud operations", () => {
+  it("redeems once, including across controllers after an ambiguous pairing failure", async () => {
+    const { machines, platform } = setup();
+    const phases = new Set<string>();
+    const unsubscribe = machines.subscribe(() => phases.add(machines.getSnapshot().phase));
+    platform.pair.mockRejectedValueOnce(new Error("private response"));
+    await machines.create("Workspace", 30);
+    unsubscribe();
+    expect([...phases]).toEqual(["creating", "starting", "connecting", "pairing", "failed"]);
+    expect(JSON.stringify(machines.getSnapshot())).not.toMatch(/private|synthetic|example\.test/);
+    await createCloudMachines(platform).open("box");
+    expect(platform.pair).toHaveBeenCalledTimes(1);
+    expect(platform.pair).toHaveBeenCalledWith(
+      {
+        provider: "fake",
+        machineId: "box",
+        environmentId: "env",
+        host: "https://3773.example.test",
+      },
+      "synthetic",
+    );
+  });
+
+  it.each(["stopped", "paused"] as const)(
+    "wakes a %s machine once and refreshes a saved route without pairing",
+    async (state) => {
+      const { machines, platform, provider } = setup(state);
+      platform.reconnect.mockResolvedValue(true);
+      await Promise.all([machines.open("box"), machines.open("box")]);
+      expect(provider.start).toHaveBeenCalledTimes(state === "stopped" ? 1 : 0);
+      expect(provider.resume).toHaveBeenCalledTimes(state === "paused" ? 1 : 0);
+      expect(provider.exec).toHaveBeenCalledTimes(1);
+      expect(platform.reconnect).toHaveBeenCalledOnce();
+      expect(platform.pair).not.toHaveBeenCalled();
+      expect(machines.getSnapshot().phase).toBe("idle");
+    },
+  );
+
+  it("fails closed when the provider cannot resume", async () => {
+    const { machines, provider } = setup("paused");
+    Reflect.deleteProperty(provider, "resume");
+    await machines.open("box");
+    expect(machines.getSnapshot().phase).toBe("failed");
+    expect(provider.start).not.toHaveBeenCalled();
+    expect(provider.exec).not.toHaveBeenCalled();
+  });
+
+  it("stops newly allocated compute when cancelled during bootstrap, even if exec ignores abort", async () => {
+    const { machines, provider, platform } = setup();
+    const started = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<string>();
+    provider.exec.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const creating = machines.create("Workspace", 30);
+    await started.promise;
+    machines.cancel();
+    response.resolve(JSON.stringify({ environmentId: "env" }));
+    await creating;
+    expect(provider.stop).toHaveBeenCalledOnce();
+    expect(platform.pair).not.toHaveBeenCalled();
+    expect(machines.getSnapshot().phase).toBe("idle");
+  });
+
+  it("validates dev ports before waking and closes the tunnel before stop or destruction", async () => {
+    const { machines, platform, provider } = setup("stopped");
+    await machines.preview("box", 2999);
+    await machines.forward("box", 10000);
+    expect(provider.start).not.toHaveBeenCalled();
+    await machines.preview("box", 3000);
+    expect(platform.openExternal).toHaveBeenCalledWith("https://3000.example.test");
+    await machines.forward("box", 9999);
+    expect(machines.getSnapshot().forwards).toEqual({ box: 4500 });
+    await machines.stop("box");
+    expect(platform.closeForward).toHaveBeenCalledBefore(provider.stop);
+    expect(machines.getSnapshot().machines[0]?.state).toBe("stopped");
+    await machines.desktop("box");
+    expect(platform.openExternal).toHaveBeenCalledWith("https://desktop.example.test");
+    await machines.forward("box", 3000);
+    await machines.destroy("box");
+    expect(platform.closeForward).toHaveBeenCalledTimes(2);
+    expect(platform.forget).toHaveBeenCalledWith("box");
+    expect(machines.getSnapshot()).toMatchObject({ machines: [], forwards: {} });
+  });
+});

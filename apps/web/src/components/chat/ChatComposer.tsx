@@ -323,6 +323,7 @@ import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { readHostEnvironmentId } from "../../state/primaryEnvironment";
+import { wakeCloudEnvironment } from "../../connection/cloudMachines";
 import {
   readEnvironmentScope,
   readPreparedConnection,
@@ -2704,6 +2705,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (environmentUnavailable) wakeCloudEnvironment(environmentId);
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -4452,6 +4454,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <form
       ref={composerFormRef}
       onSubmit={submitComposerStable}
+      onBeforeInputCapture={() => {
+        if (environmentUnavailable) wakeCloudEnvironment(environmentId);
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&

@@ -23510,5 +23510,30 @@
   "f706aecb14cff5d5": ["Eingabe: ", ["tokens"], ", ", ["cached"], " im Cache"],
   "4dfea773d58f15a8": ["Eingabe: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Ausgabe: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nichts ausgewählt"
+  "eaf3beb8101eccd9": "Nichts ausgewählt",
+  "ef47854ab3206640": "Kopplung läuft…",
+  "e71a2cbf7fd9109f": "Maschine wird gelöscht…",
+  "9ce625218d3c4215": "Vorschau wird geöffnet…",
+  "69608b2fd5567a53": "Desktop wird geöffnet…",
+  "101c97ddeafaf750": "Port wird weitergeleitet…",
+  "271eb2248a1acc99": [
+    ["name"],
+    " löschen? Dadurch werden die Maschine und alle ihre Dateien dauerhaft gelöscht."
+  ],
+  "1bfb7572e901dd96": "Starte Linux-Maschinen in deinem Daytona-Konto. Dein API-Schlüssel wird auf diesem Gerät gespeichert.",
+  "5614fc1cb566f2eb": "Daytona-API-Schlüssel",
+  "d399df337e6da2f1": ["Lokaler Port: ", ["port"]],
+  "a966509150ab509d": "Daytona-Anfrage fehlgeschlagen. Prüfe deinen API-Schlüssel und versuche es erneut.",
+  "27721359ef9e074f": "Noch keine Cloud-Maschinen.",
+  "6ebd1f0bf00faac0": "Das Entfernen des Schlüssels stoppt keine laufenden Maschinen.",
+  "bd07fd81b77ea5a1": "Inaktivitätslimit (Min.)",
+  "baaf07d893736ec8": "Erstellen",
+  "c9ddb411f9f242e5": "Öffnen",
+  "886e32a9e9157a44": "VNC-Desktop",
+  "d0386c52e5b0093b": "Löschen…",
+  "f62d619f316ff073": "Port (3000–9999)",
+  "22697c72cdb4ac1f": "Per SSH weiterleiten",
+  "d01299e77330eac4": "Tunnel schließen",
+  "a3dfb4e563c4d137": "Daytona-Cloud-Maschinen",
+  "55772c904934eb2c": "linux sandbox api schlüssel vnc desktop ssh portweiterleitung vorschau"
 }

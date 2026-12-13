@@ -307,6 +307,7 @@ import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query"
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
+import { wakeCloudEnvironment } from "~/connection/cloudMachines";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -2032,6 +2033,17 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const wakeOpenedThread = useStableCallback(() => {
+    if (environmentById.get(environmentId)?.connection.phase !== "connected") {
+      wakeCloudEnvironment(environmentId);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Wake on navigation, never on an idle machine disconnecting.
+  useEffect(() => {
+    if (!backgroundThread && !embedded && currentRouteThreadKeyRef.current === routeThreadKey) {
+      wakeOpenedThread();
+    }
+  }, [backgroundThread, embedded, routeThreadKey, wakeOpenedThread]);
   const ownerDocument = view.document;
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??

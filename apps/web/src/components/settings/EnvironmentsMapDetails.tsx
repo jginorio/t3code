@@ -13,6 +13,7 @@ import { LegendList } from "@legendapp/list/react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { wakeCloudEnvironment } from "~/connection/cloudMachines";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
@@ -622,7 +623,10 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
         size="xs"
         variant="outline"
         disabled={phase === "connecting"}
-        onClick={() => void retryNow(environment.environmentId)}
+        onClick={() => {
+          if (!wakeCloudEnvironment(environment.environmentId))
+            void retryNow(environment.environmentId);
+        }}
       >
         {gt`Reconnect`}
       </Button>

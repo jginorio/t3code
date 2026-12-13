@@ -23439,5 +23439,31 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " en caché"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Ninguna opción seleccionada"
+  "eaf3beb8101eccd9": "Ninguna opción seleccionada",
+  "ef47854ab3206640": "Vinculando…",
+  "e71a2cbf7fd9109f": "Eliminando la máquina…",
+  "9ce625218d3c4215": "Abriendo la vista previa…",
+  "69608b2fd5567a53": "Abriendo el escritorio…",
+  "101c97ddeafaf750": "Redirigiendo el puerto…",
+  "271eb2248a1acc99": [
+    "¿Eliminar ",
+    ["name"],
+    "? Se eliminarán permanentemente la máquina y todos sus archivos."
+  ],
+  "1bfb7572e901dd96": "Ejecuta máquinas Linux en tu cuenta de Daytona. Tu clave de API se guarda en este dispositivo.",
+  "5614fc1cb566f2eb": "Clave de API de Daytona",
+  "d399df337e6da2f1": ["Puerto local: ", ["port"]],
+  "a966509150ab509d": "Falló la solicitud a Daytona. Comprueba tu clave de API e inténtalo de nuevo.",
+  "27721359ef9e074f": "Aún no hay máquinas en la nube.",
+  "6ebd1f0bf00faac0": "Quitar la clave no detendrá las máquinas en ejecución.",
+  "bd07fd81b77ea5a1": "Límite de inactividad (min)",
+  "baaf07d893736ec8": "Crear",
+  "c9ddb411f9f242e5": "Abrir",
+  "886e32a9e9157a44": "Escritorio VNC",
+  "d0386c52e5b0093b": "Eliminar…",
+  "f62d619f316ff073": "Puerto (3000–9999)",
+  "22697c72cdb4ac1f": "Redirigir por SSH",
+  "d01299e77330eac4": "Cerrar túnel",
+  "a3dfb4e563c4d137": "Máquinas en la nube de Daytona",
+  "55772c904934eb2c": "linux entorno aislado sandbox clave api vnc escritorio ssh redirección de puertos vista previa"
 }
