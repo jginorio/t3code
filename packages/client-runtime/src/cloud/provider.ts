@@ -2,6 +2,9 @@ export interface CloudMachine {
   readonly id: string;
   readonly name: string;
   readonly state: "running" | "stopped" | "paused" | "starting" | "stopping" | "error";
+  // The thread and project the machine was started for, when the provider recorded them.
+  readonly threadId?: string;
+  readonly project?: string;
 }
 
 type MachineAction = (id: string, signal: AbortSignal) => Promise<void>;
@@ -15,6 +18,9 @@ export interface CloudMachineProvider {
       autoStopInterval: number;
       // A named image to use as is. Without one the provider prepares its own.
       snapshot?: string;
+      // Recorded on the machine so it can be traced back to its thread.
+      threadId?: string;
+      project?: string;
       // Called when the machine has to wait for its image to be built.
       onPreparingImage?: () => void;
     },

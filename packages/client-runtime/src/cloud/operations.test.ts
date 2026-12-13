@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createCloudMachines } from "./operations.ts";
 import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
 
-function setup(initial: CloudMachine["state"] = "running") {
+function setup(initial: CloudMachine["state"] = "running", issuance = "issuance") {
   let machine: CloudMachine = { id: "box", name: "Workspace", state: initial };
   const start = async () => {
     machine = { ...machine, state: "running" };
@@ -25,7 +25,7 @@ function setup(initial: CloudMachine["state"] = "running") {
       if (command.includes("t3 serve --host 0.0.0.0 --port 3773"))
         return JSON.stringify({ environmentId: "env" });
       if (command === "t3 auth pairing create --json")
-        return JSON.stringify({ id: "issuance", credential: "synthetic" });
+        return JSON.stringify({ id: issuance, credential: "synthetic" });
       throw new Error("Unexpected command");
     }),
     getConnection: vi.fn(async (_id: string, port: number) => `https://${port}.example.test`),
@@ -51,7 +51,7 @@ describe("device cloud operations", () => {
     const phases = new Set<string>();
     const unsubscribe = machines.subscribe(() => phases.add(machines.getSnapshot().phase));
     platform.pair.mockRejectedValueOnce(new Error("private response"));
-    await machines.create("Workspace", 30);
+    await machines.create({ name: "Workspace", autoStopInterval: 30 });
     unsubscribe();
     expect([...phases]).toEqual(["creating", "starting", "connecting", "pairing", "failed"]);
     expect(JSON.stringify(machines.getSnapshot())).not.toMatch(/private|synthetic|example\.test/);
@@ -66,6 +66,43 @@ describe("device cloud operations", () => {
       },
       "synthetic",
     );
+  });
+
+  it("binds a new machine to its thread and resolves to its environment once paired", async () => {
+    const { machines, provider, platform } = setup("running", "bound-thread");
+    const environmentId = await machines.create({
+      name: "app-1234abcd",
+      autoStopInterval: 45,
+      threadId: "thread-1234abcd",
+      project: "app",
+    });
+    expect(environmentId).toBe("env");
+    expect(provider.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "app-1234abcd",
+        autoStopInterval: 45,
+        threadId: "thread-1234abcd",
+        project: "app",
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(platform.pair).toHaveBeenCalledOnce();
+    expect(machines.getSnapshot()).toMatchObject({ configured: true, checked: true });
+  });
+
+  it("resolves to nothing when a new machine is cancelled or fails to pair", async () => {
+    const { machines, platform } = setup("running", "failed-pairing");
+    platform.pair.mockRejectedValueOnce(new Error("private response"));
+    expect(await machines.create({ name: "a", autoStopInterval: 30 })).toBeUndefined();
+    expect(machines.getSnapshot().phase).toBe("failed");
+  });
+
+  it("knows whether a key is saved only once Daytona was asked", async () => {
+    const { machines, platform } = setup();
+    expect(machines.getSnapshot()).toMatchObject({ configured: false, checked: false });
+    platform.provider = async () => null as never;
+    await machines.refresh();
+    expect(machines.getSnapshot()).toMatchObject({ configured: false, checked: true });
   });
 
   it.each(["stopped", "paused"] as const)(
@@ -100,7 +137,7 @@ describe("device cloud operations", () => {
       started.resolve();
       return response.promise;
     });
-    const creating = machines.create("Workspace", 30);
+    const creating = machines.create({ name: "Workspace", autoStopInterval: 30 });
     await started.promise;
     machines.cancel();
     response.resolve(JSON.stringify({ environmentId: "env" }));

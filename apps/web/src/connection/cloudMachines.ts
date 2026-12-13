@@ -52,6 +52,15 @@ function cloudProfile(entry: ConnectionCatalogEntry) {
   return null;
 }
 
+/** The cloud machine a connected environment runs on, or null for any other environment. */
+export function cloudMachineIdFor(
+  catalog: { readonly entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry> },
+  environmentId: EnvironmentId,
+) {
+  const entry = catalog.entries.get(environmentId);
+  return (entry && cloudProfile(entry)?.cloudMachine?.machineId) ?? null;
+}
+
 function savedMachine(id: string) {
   for (const entry of appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.values()) {
     const profile = cloudProfile(entry);

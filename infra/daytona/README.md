@@ -1,8 +1,10 @@
 # Daytona environment image for T3 Code Cloud Agents
 
-Nobody has to build or register this image. When **Create** is clicked, T3 Code prepares it in the
-user's Daytona account from the Dockerfile in this folder. The first machine waits for the build,
-which takes several minutes; the settings panel shows "Preparing environment image…" and can cancel.
+Nobody has to build or register this image. When the first message is sent on a new thread set to
+**Cloud**, T3 Code prepares it in the user's Daytona account from the Dockerfile in this folder. The
+first sandbox waits for the build, which takes several minutes; the composer shows "Preparing
+environment image…" and can cancel. Each Cloud thread gets its own sandbox, labelled
+`t3code_thread_id` (and `t3code_project`), and Settings → Environments lists them for cleanup.
 
 The app embeds the Dockerfile as `packages/client-runtime/src/cloud/dockerfile.ts`, so packaged
 clients need no checkout. `dockerfile.test.ts` fails when the copy drifts, so after editing the

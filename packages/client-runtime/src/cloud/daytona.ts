@@ -14,12 +14,15 @@ const BUILD_POLLS = 600;
 // Keep the API key on Daytona Cloud's two fixed origins, never on a preview host.
 const toolbox = "https://proxy.app.daytona.io/toolbox";
 const labels = { t3code: "true" };
+// The thread a sandbox was started for, and the project it was started from.
+const THREAD_LABEL = "t3code_thread_id";
+const PROJECT_LABEL = "t3code_project";
 
 const Sandbox = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
   state: Schema.optionalKey(Schema.String),
-  labels: Schema.optionalKey(Schema.Struct({ t3code: Schema.optionalKey(Schema.String) })),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 const Page = Schema.Struct({
   items: Schema.Array(Sandbox),
@@ -64,8 +67,16 @@ function machineState(state: string | undefined): CloudMachine["state"] {
   }
 }
 
-function machine({ id, name, state }: typeof Sandbox.Type): CloudMachine {
-  return { id, name, state: machineState(state) };
+function machine({ id, name, state, labels: tags }: typeof Sandbox.Type): CloudMachine {
+  const threadId = tags?.[THREAD_LABEL];
+  const project = tags?.[PROJECT_LABEL];
+  return {
+    id,
+    name,
+    state: machineState(state),
+    ...(threadId ? { threadId } : {}),
+    ...(project ? { project } : {}),
+  };
 }
 
 const httpStatuses = new WeakMap<Error, number>();
@@ -231,8 +242,21 @@ export function createDaytonaProvider(
         query.set("cursor", page.nextCursor);
       }
     },
-    async create({ name, autoStopInterval, snapshot, onPreparingImage }, signal) {
-      const base = { name, user: "daytona", public: false, labels, autoStopInterval };
+    async create(
+      { name, autoStopInterval, snapshot, onPreparingImage, threadId, project },
+      signal,
+    ) {
+      const base = {
+        name,
+        user: "daytona",
+        public: false,
+        labels: {
+          ...labels,
+          ...(threadId ? { [THREAD_LABEL]: threadId } : {}),
+          ...(project ? { [PROJECT_LABEL]: project } : {}),
+        },
+        autoStopInterval,
+      };
       if (snapshot !== undefined && snapshot !== DEFAULT_SNAPSHOT) {
         return machine(
           await read(await send("POST", sandboxes, signal, { ...base, snapshot }), Sandbox),

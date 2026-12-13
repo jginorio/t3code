@@ -1,11 +1,14 @@
 import type { CloudMachine } from "@t3tools/client-runtime/cloud";
 import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { requestConfirmDialog } from "~/confirmDialog";
 import { cloudMachines } from "~/connection/cloudMachines";
+import { parseCloudIdleMinutes, parseCloudPort } from "~/connection/cloudThreads.logic";
+import { useCloudIdleMinutes } from "~/state/cloudThreads";
 import { readEnvironmentScope } from "~/state/session";
+import { cloudMachineStates, cloudPhaseLabels } from "../cloud/cloudLabels";
+import { confirmDestroyCloudMachine } from "../cloud/confirmDestroyCloudMachine";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -14,73 +17,79 @@ import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-const machineStates = {
-  running: msg("Running"),
-  stopped: msg("Stopped"),
-  paused: msg("Paused"),
-  starting: msg("Starting"),
-  stopping: msg("Stopping"),
-  error: msg("Error"),
-};
-
-const progress = {
-  loading: msg("Loading…"),
-  creating: msg("Creating…"),
-  preparing: msg("Preparing environment image…"),
-  starting: msg("Starting…"),
-  connecting: msg("Connecting…"),
-  pairing: msg("Pairing…"),
-  stopping: msg("Stopping…"),
-  destroying: msg("Destroying machine…"),
-  preview: msg("Opening preview…"),
-  desktop: msg("Opening desktop…"),
-  forward: msg("Forwarding port…"),
-};
+export type CloudSettingsActions = Pick<
+  typeof cloudMachines,
+  | "cancel"
+  | "refresh"
+  | "saveKey"
+  | "open"
+  | "desktop"
+  | "stop"
+  | "preview"
+  | "forward"
+  | "closeForward"
+>;
 
 export function CloudMachinesSettings({
   environmentId,
 }: {
   readonly environmentId: EnvironmentId;
 }) {
-  const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const m = useMessages();
-  const { configured, machines, phase, forwards } = useSyncExternalStore(
-    cloudMachines.subscribe,
-    cloudMachines.getSnapshot,
-  );
-  const busy = phase !== "idle" && phase !== "failed";
+  const snapshot = useSyncExternalStore(cloudMachines.subscribe, cloudMachines.getSnapshot);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the desktop key and refresh Daytona when opening settings.
   useEffect(() => {
     if (cloudMachines.getSnapshot().phase === "idle") void cloudMachines.refresh();
   }, []);
 
-  const confirmDestroy = async ({ id, name }: CloudMachine) => {
-    const confirmed = await requestConfirmDialog(
+  const confirmDestroy = (machine: CloudMachine) => {
+    if (!readEnvironmentScope(environmentId, AuthEnvironmentMaintainScope)) return;
+    const { name } = machine;
+    void confirmDestroyCloudMachine(
+      machine,
       gt`Destroy ${{ name }}? This permanently deletes the machine and all its files.`,
-      { variant: "destructive", initialFocus: "cancel" },
     );
-    if (confirmed && readEnvironmentScope(environmentId, AuthEnvironmentMaintainScope)) {
-      void cloudMachines.destroy(id);
-    }
   };
+
+  return (
+    <CloudMachinesSettingsView
+      snapshot={snapshot}
+      actions={cloudMachines}
+      onDestroy={confirmDestroy}
+    />
+  );
+}
+
+export function CloudMachinesSettingsView({
+  snapshot: { configured, machines, phase, forwards },
+  actions,
+  onDestroy,
+}: {
+  readonly snapshot: ReturnType<typeof cloudMachines.getSnapshot>;
+  readonly actions: CloudSettingsActions;
+  readonly onDestroy: (machine: CloudMachine) => void;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const busy = phase !== "idle" && phase !== "failed";
 
   return (
     <SettingsSection
       {...searchableSetting("cloud-machines")}
-      description={gt`Run Linux machines in your Daytona account. Your API key is saved on this device.`}
+      description={gt`Cloud sandboxes run in your Daytona account. Your API key is saved on this device.`}
       headerAction={
         busy ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Spinner size="sm" />
-            <span role="status">{m(progress[phase])}</span>
-            <Button size="sm" variant="outline" onClick={() => cloudMachines.cancel()}>
+            <span role="status">{m(cloudPhaseLabels[phase])}</span>
+            <Button size="sm" variant="outline" onClick={() => actions.cancel()}>
               <T>Cancel</T>
             </Button>
           </div>
         ) : configured || phase === "failed" ? (
-          <Button size="sm" variant="outline" onClick={() => void cloudMachines.refresh()}>
+          <Button size="sm" variant="outline" onClick={() => void actions.refresh()}>
             <T>Refresh</T>
           </Button>
         ) : null
@@ -93,7 +102,13 @@ export function CloudMachinesSettings({
       ) : null}
       {configured ? (
         <>
-          <CreateMachineForm busy={busy} />
+          <p className={`${ITEM_ROW_CLASSNAME} text-xs text-muted-foreground`}>
+            <T>
+              Start a cloud sandbox from a new thread by choosing Cloud in the composer. Each cloud
+              thread gets its own sandbox.
+            </T>
+          </p>
+          <IdleTimeoutField />
           <p className={`${ITEM_ROW_CLASSNAME} text-xs text-muted-foreground`}>
             <T>
               The first machine builds its environment image, which takes several minutes. Add the{" "}
@@ -112,7 +127,8 @@ export function CloudMachinesSettings({
               machine={machine}
               localPort={forwards[machine.id]}
               busy={busy}
-              onDestroy={() => void confirmDestroy(machine)}
+              actions={actions}
+              onDestroy={() => onDestroy(machine)}
             />
           ))}
           <div
@@ -123,20 +139,26 @@ export function CloudMachinesSettings({
               size="sm"
               variant="ghost-destructive"
               disabled={busy}
-              onClick={() => void cloudMachines.saveKey(null)}
+              onClick={() => void actions.saveKey(null)}
             >
               <T>Remove key</T>
             </Button>
           </div>
         </>
       ) : (
-        <DaytonaKeyForm busy={busy} />
+        <DaytonaKeyForm busy={busy} actions={actions} />
       )}
     </SettingsSection>
   );
 }
 
-function DaytonaKeyForm({ busy }: { readonly busy: boolean }) {
+function DaytonaKeyForm({
+  busy,
+  actions,
+}: {
+  readonly busy: boolean;
+  readonly actions: CloudSettingsActions;
+}) {
   const gt = useGT();
   const [key, setKey] = useState("");
   return (
@@ -145,7 +167,7 @@ function DaytonaKeyForm({ busy }: { readonly busy: boolean }) {
       onSubmit={(event) => {
         event.preventDefault();
         if (busy || !key.trim()) return;
-        void cloudMachines.saveKey(key.trim());
+        void actions.saveKey(key.trim());
         setKey("");
       }}
     >
@@ -166,69 +188,56 @@ function DaytonaKeyForm({ busy }: { readonly busy: boolean }) {
   );
 }
 
-function CreateMachineForm({ busy }: { readonly busy: boolean }) {
-  const gt = useGT();
-  const [name, setName] = useState("");
-  const [minutes, setMinutes] = useState("30");
-  const interval = Number(minutes);
-  const canCreate = !busy && name.trim() !== "" && Number.isSafeInteger(interval) && interval > 0;
+function IdleTimeoutField() {
+  const [minutes, setMinutes] = useCloudIdleMinutes();
+  const [text, setText] = useState(String(minutes));
+  const valid = parseCloudIdleMinutes(text) !== null;
   return (
-    <form
-      className={`${ITEM_ROW_CLASSNAME} flex flex-wrap items-center gap-2`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!canCreate) return;
-        void cloudMachines.create(name.trim(), interval);
-        setName("");
-      }}
-    >
-      <div className="min-w-32 flex-1">
-        <Input
-          size="sm"
-          aria-label={gt`Machine name`}
-          placeholder={gt`Machine name`}
-          value={name}
-          disabled={busy}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </div>
+    <div className={`${ITEM_ROW_CLASSNAME} flex flex-wrap items-center gap-2`}>
       <Label>
         <T>Idle timeout (min)</T>
         <span className="w-20">
           <Input
             size="sm"
             type="number"
-            required
             min={1}
-            value={minutes}
-            disabled={busy}
-            onChange={(event) => setMinutes(event.target.value)}
+            max={1440}
+            aria-invalid={!valid}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              const parsed = parseCloudIdleMinutes(event.target.value);
+              if (parsed !== null && parsed !== minutes) setMinutes(parsed);
+            }}
           />
         </span>
       </Label>
-      <Button size="sm" type="submit" disabled={!canCreate}>
-        <T>Create</T>
-      </Button>
-    </form>
+      <span className="text-xs text-muted-foreground">
+        <T>Applies to cloud threads you start from now on.</T>
+      </span>
+    </div>
   );
 }
 
 function MachineRow({
-  machine: { id, name, state },
+  machine: { id, name, state, threadId, project },
   localPort,
   busy,
+  actions,
   onDestroy,
 }: {
   readonly machine: CloudMachine;
   readonly localPort: number | undefined;
   readonly busy: boolean;
+  readonly actions: CloudSettingsActions;
   readonly onDestroy: () => void;
 }) {
   const m = useMessages();
   const gt = useGT();
   const [port, setPort] = useState("3000");
-  const portNumber = Number(port);
-  const validPort = Number.isInteger(portNumber) && portNumber >= 3000 && portNumber <= 9999;
+  const parsedPort = parseCloudPort(port);
+  const portNumber = parsedPort ?? 0;
+  const validPort = parsedPort !== null;
   const transitioning = state === "starting" || state === "stopping";
   return (
     <fieldset
@@ -239,22 +248,29 @@ function MachineRow({
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 basis-32">
           <h3 className="wrap-anywhere text-sm font-medium">{name}</h3>
-          <p className="text-xs text-muted-foreground">{m(machineStates[state])}</p>
+          <p className="text-xs text-muted-foreground">
+            {m(cloudMachineStates[state])}
+            {" · "}
+            {threadId === undefined
+              ? gt`Not linked to a thread`
+              : gt`Thread ${{ thread: threadId.slice(0, 8) }}`}
+            {project === undefined ? null : ` · ${project}`}
+          </p>
         </div>
         <Button
           size="sm"
           variant="outline"
           disabled={transitioning}
-          onClick={() => void cloudMachines.open(id)}
+          onClick={() => void actions.open(id)}
         >
           <T context="verb, open a cloud machine">Open</T>
         </Button>
         {state === "running" ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => void cloudMachines.desktop(id)}>
+            <Button size="sm" variant="outline" onClick={() => void actions.desktop(id)}>
               <T>VNC desktop</T>
             </Button>
-            <Button size="sm" variant="outline" onClick={() => void cloudMachines.stop(id)}>
+            <Button size="sm" variant="outline" onClick={() => void actions.stop(id)}>
               <T>Stop</T>
             </Button>
           </>
@@ -285,7 +301,7 @@ function MachineRow({
                 size="sm"
                 variant="outline"
                 disabled={!validPort}
-                onClick={() => void cloudMachines.preview(id, portNumber)}
+                onClick={() => void actions.preview(id, portNumber)}
               >
                 <T>Preview</T>
               </Button>
@@ -294,7 +310,7 @@ function MachineRow({
                   size="sm"
                   variant="outline"
                   disabled={!validPort}
-                  onClick={() => void cloudMachines.forward(id, portNumber)}
+                  onClick={() => void actions.forward(id, portNumber)}
                 >
                   <T>Forward via SSH</T>
                 </Button>
@@ -304,11 +320,7 @@ function MachineRow({
           {localPort !== undefined ? (
             <>
               <span className="text-xs text-muted-foreground">{gt`Local port: ${{ port: localPort }}`}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void cloudMachines.closeForward(id)}
-              >
+              <Button size="sm" variant="outline" onClick={() => void actions.closeForward(id)}>
                 <T>Close tunnel</T>
               </Button>
             </>

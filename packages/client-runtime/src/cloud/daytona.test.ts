@@ -70,6 +70,29 @@ describe("Daytona environment image", () => {
     expect(preparing).not.toHaveBeenCalled();
   });
 
+  it("tags a machine with its thread and project, and reads them back when listing", async () => {
+    const tags = { t3code_thread_id: "thread-1234abcd", t3code_project: "app" };
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[200, { state: "active" }]],
+      "POST /api/sandbox": [[200, { ...sandbox, labels: { ...sandbox.labels, ...tags } }]],
+      "GET /api/sandbox": [
+        [
+          200,
+          { items: [{ ...sandbox, labels: { ...sandbox.labels, ...tags } }], nextCursor: null },
+        ],
+      ],
+    });
+    await daytona.provider.create(
+      { ...input, threadId: "thread-1234abcd", project: "app" },
+      new AbortController().signal,
+    );
+    expect(daytona.bodyOf("POST /api/sandbox")).toMatchObject({
+      labels: { t3code: "true", ...tags },
+    });
+    const [listed] = await daytona.provider.list(new AbortController().signal);
+    expect(listed).toMatchObject({ threadId: "thread-1234abcd", project: "app" });
+  });
+
   it("waits for a snapshot that is still building", async () => {
     const preparing = vi.fn();
     const daytona = fakeDaytona({

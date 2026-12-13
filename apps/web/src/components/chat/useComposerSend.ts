@@ -225,6 +225,8 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  /** Starts the cloud sandbox an unsent cloud draft runs in; null when there is nothing to start. */
+  readonly prepareCloudSend: () => Promise<boolean> | null;
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
@@ -331,6 +333,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const {
+    prepareCloudSend,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -1991,6 +1994,13 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    // A cloud draft first moves to the sandbox it starts; the send then runs on that environment.
+    const cloud = sendInFlightRef.current ? null : prepareCloudSend();
+    if (cloud !== null) {
+      const { result: ready, draftReady, sameRoute } = await waitBeforeSend(cloud);
+      if (ready && draftReady && sameRoute) return sendWithEnvironmentRefreshLatest(...args);
+      return;
+    }
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

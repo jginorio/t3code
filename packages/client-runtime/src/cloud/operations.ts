@@ -30,6 +30,8 @@ type Phase =
 
 interface Snapshot {
   readonly configured: boolean;
+  // False until the first request reached Daytona, so "no key" is not shown before it is known.
+  readonly checked: boolean;
   readonly machines: readonly CloudMachine[];
   readonly phase: Phase;
   readonly forwards: Readonly<Record<string, number>>;
@@ -81,7 +83,7 @@ async function connect(
   platform: Platform,
   signal: AbortSignal,
   phase: (value: Phase) => void,
-) {
+): Promise<string> {
   phase("starting");
   await wakeCloudMachine(provider, id, signal);
   phase("connecting");
@@ -104,7 +106,7 @@ async function connect(
     environmentId: descriptor.environmentId,
   };
   signal.throwIfAborted();
-  if (await platform.reconnect(route)) return;
+  if (await platform.reconnect(route)) return route.environmentId;
   phase("pairing");
   const issued: unknown = JSON.parse(
     await provider.exec(id, "t3 auth pairing create --json", signal),
@@ -125,6 +127,7 @@ async function connect(
   }
   spent.add(issued.id);
   await platform.pair(route, issued.credential);
+  return route.environmentId;
 }
 
 function checkPort(port: number) {
@@ -132,7 +135,13 @@ function checkPort(port: number) {
 }
 
 export function createCloudMachines(platform: Platform) {
-  let snapshot: Snapshot = { configured: false, machines: [], phase: "idle", forwards: {} };
+  let snapshot: Snapshot = {
+    configured: false,
+    checked: false,
+    machines: [],
+    phase: "idle",
+    forwards: {},
+  };
   const listeners = new Set<() => void>();
   const publish = (change: Partial<Snapshot>) => {
     snapshot = { ...snapshot, ...change };
@@ -168,10 +177,10 @@ export function createCloudMachines(platform: Platform) {
       const provider = await platform.provider();
       signal.throwIfAborted();
       if (provider === null) {
-        publish({ configured: false, machines: [] });
+        publish({ configured: false, checked: true, machines: [] });
         return;
       }
-      if (!snapshot.configured) publish({ configured: true });
+      publish({ configured: true, checked: true });
       await task(provider, signal, phase);
     } catch {
       failed = !controller.signal.aborted;
@@ -210,17 +219,24 @@ export function createCloudMachines(platform: Platform) {
     saveKey: (key: string | null) => run("loading", reload, key),
     open,
     // The first machine may wait on an image build, which takes far longer than other operations.
-    create: (name: string, autoStopInterval: number) =>
-      run(
+    // Resolves to the new machine's environment once it is paired, or nothing if it was not.
+    async create(input: {
+      readonly name: string;
+      readonly autoStopInterval: number;
+      readonly threadId?: string;
+      readonly project?: string;
+    }) {
+      let environmentId: string | undefined;
+      await run(
         "creating",
         async (provider, signal, phase) => {
           const machine = await provider.create(
-            { name, autoStopInterval, onPreparingImage: () => phase("preparing") },
+            { ...input, onPreparingImage: () => phase("preparing") },
             signal,
           );
           publish({ machines: [...snapshot.machines, machine] });
           try {
-            await connect(provider, machine.id, platform, signal, phase);
+            environmentId = await connect(provider, machine.id, platform, signal, phase);
           } catch (error) {
             // A failed or cancelled first connection must not leave paid compute running.
             await provider.stop(machine.id, AbortSignal.timeout(30_000));
@@ -230,7 +246,9 @@ export function createCloudMachines(platform: Platform) {
         },
         undefined,
         1_800_000,
-      ),
+      );
+      return environmentId;
+    },
     stop: (id: string) =>
       run("stopping", async (provider, signal) => {
         await closeTunnel(id);
