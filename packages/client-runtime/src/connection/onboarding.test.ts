@@ -658,6 +658,33 @@ describe("connection onboarding", () => {
     ),
   );
 
+  it.effect("pairs a cloud sandbox with bearer even when the host and device could use DPoP", () =>
+    Effect.gen(function* () {
+      const registration = yield* preparePairingRegistration({
+        host: "remote.example.test",
+        pairingCode: "pairing-token",
+        cloudMachine: { provider: "fake", machineId: "sandbox" },
+      });
+      expect(registration.credential).toMatchObject({
+        _tag: "BearerConnectionCredential",
+        token: "bearer-token",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerPairingOnboarding({ accessTokenRenewal: true }),
+          Layer.succeed(
+            ManagedRelay.ManagedRelayDpopSigner,
+            ManagedRelay.ManagedRelayDpopSigner.of({
+              thumbprint: Effect.succeed("device-key"),
+              createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
   it.effect("refuses to add a route that reaches a different machine, keeping the code", () =>
     Effect.gen(function* () {
       const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];

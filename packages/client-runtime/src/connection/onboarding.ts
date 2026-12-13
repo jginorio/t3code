@@ -195,9 +195,13 @@ export const preparePairingRegistration = Effect.fn(
   }
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
+  // Cloud sandboxes always use bearer: their provider proxy hands the server an internal Host and
+  // plain http, so the server cannot match a proof signed for the public https URL.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const dpopProof =
-    descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
+    descriptor.capabilities.accessTokenRenewal === true &&
+    Option.isSome(signer) &&
+    input.cloudMachine === undefined
       ? yield* signer.value
           .createProof({
             method: "POST",
