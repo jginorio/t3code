@@ -1130,6 +1130,12 @@ export const DesktopDaytonaRequest = Schema.Struct({
 });
 export type DesktopDaytonaRequest = typeof DesktopDaytonaRequest.Type;
 
+export const DesktopDaytonaResponse = Schema.Struct({
+  status: Schema.Int,
+  body: Schema.String,
+});
+export type DesktopDaytonaResponse = typeof DesktopDaytonaResponse.Type;
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1184,7 +1190,7 @@ export interface DesktopBridge {
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   readonly cloudMachines?: boolean;
   hasDaytonaApiKey?: () => Promise<boolean>;
-  requestDaytona?: (request: DesktopDaytonaRequest) => Promise<string>;
+  requestDaytona?: (request: DesktopDaytonaRequest) => Promise<DesktopDaytonaResponse>;
   writeDaytonaApiKey?: (key: string | null) => Promise<void>;
   forwardDaytonaPort?: (input: {
     readonly machineId: string;

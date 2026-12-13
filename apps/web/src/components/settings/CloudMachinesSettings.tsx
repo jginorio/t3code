@@ -26,6 +26,7 @@ const machineStates = {
 const progress = {
   loading: msg("Loading…"),
   creating: msg("Creating…"),
+  preparing: msg("Preparing environment image…"),
   starting: msg("Starting…"),
   connecting: msg("Connecting…"),
   pairing: msg("Pairing…"),
@@ -93,6 +94,13 @@ export function CloudMachinesSettings({
       {configured ? (
         <>
           <CreateMachineForm busy={busy} />
+          <p className={`${ITEM_ROW_CLASSNAME} text-xs text-muted-foreground`}>
+            <T>
+              The first machine builds its environment image, which takes several minutes. Add the{" "}
+              <code>write:snapshots</code> permission to your API key to cache the image for faster
+              launches after that.
+            </T>
+          </p>
           {machines.length === 0 && phase === "idle" ? (
             <p className={`${ITEM_ROW_CLASSNAME} text-xs text-muted-foreground`}>
               <T>No cloud machines yet.</T>

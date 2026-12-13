@@ -23474,5 +23474,12 @@
   "22697c72cdb4ac1f": "Encaminhar via SSH",
   "d01299e77330eac4": "Fechar túnel",
   "a3dfb4e563c4d137": "Máquinas na nuvem da Daytona",
-  "55772c904934eb2c": "linux sandbox chave api vnc área de trabalho ssh encaminhamento de porta prévia"
+  "55772c904934eb2c": "linux sandbox chave api vnc área de trabalho ssh encaminhamento de porta prévia",
+  "253654b716612205": "Preparando a imagem do ambiente…",
+  "178b0183a0c50e73": [
+    "A primeira máquina cria a imagem do ambiente, o que leva alguns minutos. Adicione a permissão",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " à sua chave de API para guardar a imagem em cache e acelerar as próximas inicializações."
+  ]
 }

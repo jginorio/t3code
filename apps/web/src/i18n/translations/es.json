@@ -23465,5 +23465,12 @@
   "22697c72cdb4ac1f": "Redirigir por SSH",
   "d01299e77330eac4": "Cerrar túnel",
   "a3dfb4e563c4d137": "Máquinas en la nube de Daytona",
-  "55772c904934eb2c": "linux entorno aislado sandbox clave api vnc escritorio ssh redirección de puertos vista previa"
+  "55772c904934eb2c": "linux entorno aislado sandbox clave api vnc escritorio ssh redirección de puertos vista previa",
+  "253654b716612205": "Preparando la imagen del entorno…",
+  "178b0183a0c50e73": [
+    "La primera máquina crea su imagen del entorno, lo que tarda varios minutos. Añade el permiso",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " a tu clave de API para guardar la imagen en caché y acelerar los inicios posteriores."
+  ]
 }

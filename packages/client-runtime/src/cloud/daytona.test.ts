@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDaytonaProvider } from "./daytona.ts";
+import { DAYTONA_DOCKERFILE } from "./dockerfile.ts";
 
 const api = "https://app.daytona.io/api/sandbox";
 const toolbox = "https://proxy.app.daytona.io/toolbox";
@@ -12,6 +13,266 @@ function setup(...responses: Response[]) {
   const { signal } = new AbortController();
   return { provider, request, signal };
 }
+
+type Reply = readonly [status: number, body?: unknown];
+
+// Routes by method and path. A route repeats its last reply once its queue is spent.
+function fakeDaytona(routes: Record<string, ReadonlyArray<Reply | (() => Reply)>>) {
+  const queues = new Map(Object.entries(routes).map(([key, replies]) => [key, [...replies]]));
+  const calls: Array<{ route: string; body: unknown }> = [];
+  const request = vi.fn<typeof fetch>(async (url, init) => {
+    const route = `${init?.method} ${new URL(String(url)).pathname}`;
+    calls.push({ route, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const queue = queues.get(route);
+    const next = queue && (queue.length > 1 ? queue.shift() : queue[0]);
+    if (!next) throw new Error(`unexpected ${route}`);
+    const [status, body] = typeof next === "function" ? next() : next;
+    return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
+  });
+  const provider = createDaytonaProvider(request, { pollMs: 0 });
+  return {
+    provider,
+    request,
+    calls,
+    routes: () => calls.map(({ route }) => route),
+    bodyOf: (route: string) => calls.find((call) => call.route === route)?.body,
+  };
+}
+
+const snapshotRoute = "GET /api/snapshots/t3code-v1";
+const input = { name: sandbox.name, autoStopInterval: 45 };
+
+describe("Daytona environment image", () => {
+  it("creates from the existing snapshot without building anything", async () => {
+    const preparing = vi.fn();
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[200, { state: "active" }]],
+      "POST /api/sandbox": [[200, { ...sandbox, state: "creating" }]],
+    });
+    const created = await daytona.provider.create(
+      { ...input, onPreparingImage: preparing },
+      new AbortController().signal,
+    );
+    expect(created.state).toBe("starting");
+    expect(daytona.routes()).toEqual([snapshotRoute, "POST /api/sandbox"]);
+    expect(daytona.bodyOf("POST /api/sandbox")).toEqual({
+      name: sandbox.name,
+      labels: sandbox.labels,
+      public: false,
+      user: "daytona",
+      snapshot: "t3code-v1",
+      autoStopInterval: 45,
+    });
+    expect(daytona.request.mock.calls[1]![1]).toMatchObject({
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(preparing).not.toHaveBeenCalled();
+  });
+
+  it("waits for a snapshot that is still building", async () => {
+    const preparing = vi.fn();
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [
+        [200, { state: "pending" }],
+        [200, { state: "building" }],
+        [200, { state: "active" }],
+      ],
+      "POST /api/sandbox": [[200, sandbox]],
+    });
+    await daytona.provider.create(
+      { ...input, onPreparingImage: preparing },
+      new AbortController().signal,
+    );
+    expect(daytona.routes()).toEqual([
+      snapshotRoute,
+      snapshotRoute,
+      snapshotRoute,
+      "POST /api/sandbox",
+    ]);
+    expect(preparing).toHaveBeenCalledOnce();
+  });
+
+  it("caches a missing snapshot from the embedded Dockerfile, then creates from it", async () => {
+    const preparing = vi.fn();
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[404], [200, { state: "building" }], [200, { state: "active" }]],
+      "POST /api/snapshots": [[200, { state: "pending" }]],
+      "POST /api/sandbox": [[200, sandbox]],
+    });
+    await daytona.provider.create(
+      { ...input, onPreparingImage: preparing },
+      new AbortController().signal,
+    );
+    expect(daytona.routes()).toEqual([
+      snapshotRoute,
+      "POST /api/snapshots",
+      snapshotRoute,
+      snapshotRoute,
+      "POST /api/sandbox",
+    ]);
+    expect(daytona.bodyOf("POST /api/snapshots")).toEqual({
+      name: "t3code-v1",
+      buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE },
+      cpu: 2,
+      memory: 4,
+      disk: 8,
+    });
+    expect(daytona.bodyOf("POST /api/sandbox")).toMatchObject({ snapshot: "t3code-v1" });
+    expect(preparing).toHaveBeenCalledOnce();
+  });
+
+  it.each([401, 403])(
+    "builds inside the sandbox when the key cannot create snapshots (HTTP %i)",
+    async (status) => {
+      const preparing = vi.fn();
+      const daytona = fakeDaytona({
+        [snapshotRoute]: [[404]],
+        "POST /api/snapshots": [[status]],
+        "POST /api/sandbox": [[200, { ...sandbox, state: "pending_build" }]],
+        "GET /api/sandbox/abc": [
+          [200, { ...sandbox, state: "pending_build" }],
+          [200, { ...sandbox, state: "building_snapshot" }],
+          [200, sandbox],
+        ],
+      });
+      const created = await daytona.provider.create(
+        { ...input, onPreparingImage: preparing },
+        new AbortController().signal,
+      );
+      expect(created).toEqual({ id: "abc", name: "workspace", state: "running" });
+      expect(daytona.routes()).toEqual([
+        snapshotRoute,
+        "POST /api/snapshots",
+        "POST /api/sandbox",
+        "GET /api/sandbox/abc",
+        "GET /api/sandbox/abc",
+        "GET /api/sandbox/abc",
+      ]);
+      const body = daytona.bodyOf("POST /api/sandbox");
+      expect(body).toEqual({
+        name: sandbox.name,
+        labels: sandbox.labels,
+        public: false,
+        user: "daytona",
+        autoStopInterval: 45,
+        buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE },
+        cpu: 2,
+        memory: 4,
+        disk: 8,
+      });
+      expect(body).not.toHaveProperty("snapshot");
+      expect(preparing).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["a key that cannot read snapshots", [403]],
+    ["a snapshot that failed to build", [200, { state: "build_failed" }]],
+    ["a snapshot that was deactivated", [200, { state: "inactive" }]],
+  ] as const)(
+    "falls back to a sandbox build for %s without touching the snapshot",
+    async (_, reply) => {
+      const daytona = fakeDaytona({
+        [snapshotRoute]: [reply],
+        "POST /api/sandbox": [[200, sandbox]],
+        "GET /api/sandbox/abc": [[200, sandbox]],
+      });
+      await daytona.provider.create(input, new AbortController().signal);
+      expect(daytona.routes()).toEqual([
+        snapshotRoute,
+        "POST /api/sandbox",
+        "GET /api/sandbox/abc",
+      ]);
+      expect(daytona.bodyOf("POST /api/sandbox")).toHaveProperty("buildInfo");
+    },
+  );
+
+  it("joins a snapshot another client began creating", async () => {
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[404], [200, { state: "active" }]],
+      "POST /api/snapshots": [[409]],
+      "POST /api/sandbox": [[200, sandbox]],
+    });
+    await daytona.provider.create(input, new AbortController().signal);
+    expect(daytona.routes()).toEqual([
+      snapshotRoute,
+      "POST /api/snapshots",
+      snapshotRoute,
+      "POST /api/sandbox",
+    ]);
+  });
+
+  it("passes a custom snapshot straight through", async () => {
+    const daytona = fakeDaytona({ "POST /api/sandbox": [[200, sandbox]] });
+    await daytona.provider.create(
+      { ...input, snapshot: "team-image" },
+      new AbortController().signal,
+    );
+    expect(daytona.routes()).toEqual(["POST /api/sandbox"]);
+    expect(daytona.bodyOf("POST /api/sandbox")).toMatchObject({ snapshot: "team-image" });
+    expect(daytona.bodyOf("POST /api/sandbox")).not.toHaveProperty("buildInfo");
+  });
+
+  it("surfaces unexpected snapshot lookup failures instead of building blind", async () => {
+    const daytona = fakeDaytona({ [snapshotRoute]: [[500]] });
+    await expect(daytona.provider.create(input, new AbortController().signal)).rejects.toThrow(
+      /^Daytona request failed \(HTTP 500\)\.$/,
+    );
+    expect(daytona.routes()).toEqual([snapshotRoute]);
+  });
+
+  it("stops waiting on a snapshot build when cancelled, creating nothing", async () => {
+    const controller = new AbortController();
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [
+        [404],
+        [200, { state: "building" }],
+        () => {
+          controller.abort();
+          return [200, { state: "building" }];
+        },
+      ],
+      "POST /api/snapshots": [[200, { state: "pending" }]],
+    });
+    await expect(daytona.provider.create(input, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(daytona.routes()).not.toContain("POST /api/sandbox");
+  });
+
+  it("destroys a sandbox whose build is cancelled, since no caller can learn its id", async () => {
+    const controller = new AbortController();
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[403]],
+      "POST /api/sandbox": [[200, { ...sandbox, state: "pending_build" }]],
+      "GET /api/sandbox/abc": [
+        () => {
+          controller.abort();
+          return [200, { ...sandbox, state: "building_snapshot" }];
+        },
+      ],
+      "DELETE /api/sandbox/abc": [[200]],
+    });
+    await expect(daytona.provider.create(input, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(daytona.routes().at(-1)).toBe("DELETE /api/sandbox/abc");
+  });
+
+  it("destroys a sandbox whose build fails", async () => {
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[403]],
+      "POST /api/sandbox": [[200, { ...sandbox, state: "pending_build" }]],
+      "GET /api/sandbox/abc": [[200, { ...sandbox, state: "build_failed" }]],
+      "DELETE /api/sandbox/abc": [[200]],
+    });
+    await expect(daytona.provider.create(input, new AbortController().signal)).rejects.toThrow(
+      /^Daytona environment build failed\.$/,
+    );
+    expect(daytona.routes().at(-1)).toBe("DELETE /api/sandbox/abc");
+  });
+});
 
 describe("Daytona cloud machines", () => {
   it("filters every cursor page on both sides and returns no raw sandbox metadata", async () => {
@@ -41,28 +302,6 @@ describe("Daytona cloud machines", () => {
       expect(url.origin + url.pathname).toBe(api);
       expect(url.searchParams.get("labels")).toBe('{"t3code":"true"}');
     }
-  });
-
-  it("creates private, discoverable machines from the pinned snapshot with the chosen idle policy", async () => {
-    const { provider, request, signal } = setup(Response.json({ ...sandbox, state: "creating" }));
-    const created = await provider.create({ name: sandbox.name, autoStopInterval: 45 }, signal);
-    expect(created.state).toBe("starting");
-    const [url, init] = request.mock.calls[0]!;
-    expect(url).toBe(api);
-    expect(init).toMatchObject({
-      method: "POST",
-      signal,
-      redirect: "error",
-      headers: { "Content-Type": "application/json" },
-    });
-    expect(JSON.parse(String(init?.body))).toEqual({
-      name: sandbox.name,
-      labels: sandbox.labels,
-      public: false,
-      user: "daytona",
-      snapshot: "t3code-v1",
-      autoStopInterval: 45,
-    });
   });
 
   it("wakes a paused VM through start and maps the resume transition", async () => {

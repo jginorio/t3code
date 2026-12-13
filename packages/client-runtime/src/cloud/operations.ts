@@ -17,6 +17,7 @@ type Phase =
   | "idle"
   | "loading"
   | "creating"
+  | "preparing"
   | "starting"
   | "connecting"
   | "pairing"
@@ -146,11 +147,12 @@ export function createCloudMachines(platform: Platform) {
       phase: (value: Phase) => void,
     ) => Promise<void>,
     key?: string | null,
+    timeoutMs = 180_000,
   ) => {
     if (active) return;
     const controller = new AbortController();
     active = controller;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
     const phase = (value: Phase) => {
       signal.throwIfAborted();
       publish({ phase: value });
@@ -207,19 +209,28 @@ export function createCloudMachines(platform: Platform) {
     refresh: () => run("loading", reload),
     saveKey: (key: string | null) => run("loading", reload, key),
     open,
+    // The first machine may wait on an image build, which takes far longer than other operations.
     create: (name: string, autoStopInterval: number) =>
-      run("creating", async (provider, signal, phase) => {
-        const machine = await provider.create({ name, autoStopInterval }, signal);
-        publish({ machines: [...snapshot.machines, machine] });
-        try {
-          await connect(provider, machine.id, platform, signal, phase);
-        } catch (error) {
-          // A failed or cancelled first connection must not leave paid compute running.
-          await provider.stop(machine.id, AbortSignal.timeout(30_000));
-          throw error;
-        }
-        await reload(provider, signal);
-      }),
+      run(
+        "creating",
+        async (provider, signal, phase) => {
+          const machine = await provider.create(
+            { name, autoStopInterval, onPreparingImage: () => phase("preparing") },
+            signal,
+          );
+          publish({ machines: [...snapshot.machines, machine] });
+          try {
+            await connect(provider, machine.id, platform, signal, phase);
+          } catch (error) {
+            // A failed or cancelled first connection must not leave paid compute running.
+            await provider.stop(machine.id, AbortSignal.timeout(30_000));
+            throw error;
+          }
+          await reload(provider, signal);
+        },
+        undefined,
+        1_800_000,
+      ),
     stop: (id: string) =>
       run("stopping", async (provider, signal) => {
         await closeTunnel(id);

@@ -76,24 +76,20 @@ export const cloudMachines = createCloudMachines({
         throw new Error("Daytona request failed.");
       }
       init?.signal?.throwIfAborted();
-      let body: string;
+      let result: Awaited<ReturnType<typeof bridge.request>>;
       try {
-        body = await bridge.request({
+        result = await bridge.request({
           method,
           url: String(url),
           ...(typeof init?.body === "string" ? { body: init.body } : {}),
         });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "";
-        const safe = /^Daytona request failed(?: \(HTTP [1-5]\d{2}\))?\.?$/.test(message)
-          ? message
-          : "Daytona request failed.";
-        // IPC failures can carry the main-process error object. Keep only its safe text.
-        // oxlint-disable-next-line eslint/preserve-caught-error -- rewritten to a fixed message
-        throw new Error(safe);
+      } catch {
+        // The rejection text can echo the request, so it never reaches the provider.
+        throw new Error("Daytona request failed.");
       }
       init?.signal?.throwIfAborted();
-      return new Response(body, { status: 200 });
+      if (result.status < 200 || result.status > 599) throw new Error("Daytona request failed.");
+      return new Response(result.body === "" ? null : result.body, { status: result.status });
     };
     return cloudMachineRegistry([createDaytonaProvider(request)]).get("daytona");
   },

@@ -23302,5 +23302,12 @@
   "22697c72cdb4ac1f": "Vidarebefordra via SSH",
   "d01299e77330eac4": "Stäng tunneln",
   "a3dfb4e563c4d137": "Daytonas molnmaskiner",
-  "55772c904934eb2c": "linux sandlåda api nyckel vnc skrivbord ssh portvidarebefordran förhandsvisning"
+  "55772c904934eb2c": "linux sandlåda api nyckel vnc skrivbord ssh portvidarebefordran förhandsvisning",
+  "253654b716612205": "Förbereder miljöavbildningen…",
+  "178b0183a0c50e73": [
+    "Den första maskinen bygger sin miljöavbildning, vilket tar flera minuter. Lägg till behörigheten",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " på din API-nyckel så cachas avbildningen och senare starter går snabbare."
+  ]
 }

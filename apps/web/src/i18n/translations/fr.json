@@ -23573,5 +23573,12 @@
   "22697c72cdb4ac1f": "Rediriger via SSH",
   "d01299e77330eac4": "Fermer le tunnel",
   "a3dfb4e563c4d137": "Machines cloud Daytona",
-  "55772c904934eb2c": "linux bac à sable clé api vnc bureau ssh redirection de port aperçu"
+  "55772c904934eb2c": "linux bac à sable clé api vnc bureau ssh redirection de port aperçu",
+  "253654b716612205": "Préparation de l’image de l’environnement…",
+  "178b0183a0c50e73": [
+    "La première machine crée son image d’environnement, ce qui prend plusieurs minutes. Ajoutez l’autorisation",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " à votre clé API pour mettre l’image en cache et accélérer les lancements suivants."
+  ]
 }

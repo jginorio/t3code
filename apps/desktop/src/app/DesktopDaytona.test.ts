@@ -212,7 +212,7 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, Path.layer))("DesktopDaytona", (it
     }),
   );
 
-  it.effect("sends the stored key only to Daytona and drops provider error bodies", () =>
+  it.effect("sends the stored key to Daytona and reports refusals as a bare status", () =>
     Effect.gen(function* () {
       const key = "test-key";
       const calls: Array<{ url: string; authorization: string | undefined }> = [];
@@ -222,11 +222,11 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, Path.layer))("DesktopDaytona", (it
             url: request.url,
             authorization: Option.getOrUndefined(Headers.get("authorization")(request.headers)),
           });
-          const missing = request.url.endsWith("/missing");
+          const refused = request.url.endsWith("/missing");
           return HttpClientResponse.fromWeb(
             request,
-            new Response(missing ? "private-body" : JSON.stringify({ ok: true }), {
-              status: missing ? 403 : 200,
+            new Response(refused ? "private-body" : JSON.stringify({ ok: true }), {
+              status: refused ? 403 : 200,
             }),
           );
         }),
@@ -234,27 +234,65 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, Path.layer))("DesktopDaytona", (it
       const { service } = yield* setup("ready", httpClient);
       yield* service.writeApiKey(key);
       assert.isTrue(yield* service.hasApiKey);
-      assert.equal(
+      assert.deepEqual(
         yield* service.request({ method: "GET", url: "https://app.daytona.io/api/sandbox" }),
-        JSON.stringify({ ok: true }),
+        { status: 200, body: JSON.stringify({ ok: true }) },
       );
       assert.equal(calls[0]?.authorization, `Bearer ${key}`);
-      const failure = yield* Effect.flip(
-        service.request({ method: "GET", url: "https://app.daytona.io/api/sandbox/missing" }),
-      );
-      assert.equal(failure.message, "Daytona request failed (HTTP 403).");
-      assert.notInclude(JSON.stringify(failure), "private-body");
-      assert.notInclude(JSON.stringify(failure), key);
-      for (const url of [
-        "http://app.daytona.io/api/sandbox",
-        "https://evil.example/api/sandbox",
-        "https://user:pass@app.daytona.io/api/sandbox",
-        "https://app.daytona.io/api/other",
-      ]) {
-        const rejected = yield* Effect.flip(service.request({ method: "GET", url }));
-        assert.notInclude(JSON.stringify(rejected), key);
-      }
+      const refused = yield* service.request({
+        method: "GET",
+        url: "https://app.daytona.io/api/sandbox/missing",
+      });
+      assert.deepEqual(refused, { status: 403, body: "" });
       assert.equal(calls.length, 2);
+    }),
+  );
+
+  it.effect("allows only the snapshot routes that image provisioning needs", () =>
+    Effect.gen(function* () {
+      const key = "test-key";
+      const calls: Array<string> = [];
+      const httpClient = HttpClient.make((request) =>
+        Effect.sync(() => {
+          calls.push(`${request.method} ${new URL(request.url).pathname}`);
+          return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
+        }),
+      );
+      const { service } = yield* setup("ready", httpClient);
+      yield* service.writeApiKey(key);
+      const base = "https://app.daytona.io/api/snapshots";
+      const allowed = [
+        { method: "GET", url: base },
+        { method: "GET", url: `${base}?limit=10` },
+        { method: "GET", url: `${base}/t3code-v1` },
+        { method: "POST", url: base, body: "{}" },
+      ] as const;
+      for (const request of allowed) yield* service.request(request);
+      assert.deepEqual(calls, [
+        "GET /api/snapshots",
+        "GET /api/snapshots",
+        "GET /api/snapshots/t3code-v1",
+        "POST /api/snapshots",
+      ]);
+
+      const refused = [
+        { method: "DELETE", url: base },
+        { method: "POST", url: `${base}/t3code-v1`, body: "{}" },
+        { method: "DELETE", url: `${base}/t3code-v1` },
+        { method: "GET", url: `${base}/` },
+        { method: "GET", url: `${base}/t3code-v1/activate` },
+        { method: "GET", url: `${base}/../other` },
+        { method: "GET", url: "https://app.daytona.io/api/snapshot" },
+        { method: "GET", url: "http://app.daytona.io/api/snapshots" },
+        { method: "GET", url: "https://evil.example/api/snapshots" },
+        { method: "GET", url: "https://user:pass@app.daytona.io/api/snapshots" },
+        { method: "GET", url: "https://app.daytona.io/api/other" },
+      ] as const;
+      for (const request of refused) {
+        const error = yield* Effect.flip(service.request(request));
+        assert.notInclude(JSON.stringify(error), key);
+      }
+      assert.equal(calls.length, allowed.length);
     }),
   );
 

@@ -10,7 +10,14 @@ export interface CloudMachineProvider {
   readonly id: string;
   list(signal: AbortSignal): Promise<readonly CloudMachine[]>;
   create(
-    input: { name: string; autoStopInterval: number },
+    input: {
+      name: string;
+      autoStopInterval: number;
+      // A named image to use as is. Without one the provider prepares its own.
+      snapshot?: string;
+      // Called when the machine has to wait for its image to be built.
+      onPreparingImage?: () => void;
+    },
     signal: AbortSignal,
   ): Promise<CloudMachine>;
   status(id: string, signal: AbortSignal): Promise<CloudMachine>;

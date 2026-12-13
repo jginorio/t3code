@@ -23535,5 +23535,12 @@
   "22697c72cdb4ac1f": "Per SSH weiterleiten",
   "d01299e77330eac4": "Tunnel schließen",
   "a3dfb4e563c4d137": "Daytona-Cloud-Maschinen",
-  "55772c904934eb2c": "linux sandbox api schlüssel vnc desktop ssh portweiterleitung vorschau"
+  "55772c904934eb2c": "linux sandbox api schlüssel vnc desktop ssh portweiterleitung vorschau",
+  "253654b716612205": "Umgebungsabbild wird vorbereitet…",
+  "178b0183a0c50e73": [
+    "Die erste Maschine erstellt ihr Umgebungsabbild, was einige Minuten dauert. Füge deinem API-Schlüssel die Berechtigung",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " hinzu, damit das Abbild zwischengespeichert wird und spätere Starts schneller gehen."
+  ]
 }

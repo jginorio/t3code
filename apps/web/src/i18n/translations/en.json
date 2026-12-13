@@ -23165,5 +23165,12 @@
   "22697c72cdb4ac1f": "Forward via SSH",
   "d01299e77330eac4": "Close tunnel",
   "a3dfb4e563c4d137": "Daytona cloud machines",
-  "55772c904934eb2c": "linux sandbox api key vnc desktop ssh port forwarding preview"
+  "55772c904934eb2c": "linux sandbox api key vnc desktop ssh port forwarding preview",
+  "253654b716612205": "Preparing environment image…",
+  "178b0183a0c50e73": [
+    "The first machine builds its environment image, which takes several minutes. Add the",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    " permission to your API key to cache the image for faster launches after that."
+  ]
 }

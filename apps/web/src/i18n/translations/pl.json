@@ -25115,5 +25115,12 @@
   "22697c72cdb4ac1f": "Przekieruj przez SSH",
   "d01299e77330eac4": "Zamknij tunel",
   "a3dfb4e563c4d137": "Maszyny w chmurze Daytona",
-  "55772c904934eb2c": "linux piaskownica klucz api vnc pulpit ssh przekierowanie portów podgląd"
+  "55772c904934eb2c": "linux piaskownica klucz api vnc pulpit ssh przekierowanie portów podgląd",
+  "253654b716612205": "Przygotowywanie obrazu środowiska…",
+  "178b0183a0c50e73": [
+    "Pierwsza maszyna buduje swój obraz środowiska, co trwa kilka minut. Dodaj do klucza API uprawnienie",
+    " ",
+    { "t": "code", "i": 1, "c": "write:snapshots" },
+    ", aby zapisać obraz w pamięci podręcznej i przyspieszyć kolejne uruchomienia."
+  ]
 }

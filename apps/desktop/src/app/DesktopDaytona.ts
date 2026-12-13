@@ -22,7 +22,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { DesktopDaytonaRequest } from "@t3tools/contracts";
+import { DesktopDaytonaRequest, type DesktopDaytonaResponse } from "@t3tools/contracts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -43,13 +43,10 @@ export class DesktopDaytonaError extends Schema.TaggedError<DesktopDaytonaError>
   "DesktopDaytonaError",
   {
     operation: Schema.Literals(["key storage", "port forwarding", "request"]),
-    status: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 }))),
   },
 ) {
   override get message() {
-    return this.status === undefined
-      ? `Daytona ${this.operation} failed.`
-      : `Daytona request failed (HTTP ${this.status}).`;
+    return `Daytona ${this.operation} failed.`;
   }
 }
 
@@ -58,7 +55,9 @@ export class DesktopDaytona extends Context.Service<
   {
     readonly readApiKey: Effect.Effect<string | null, DesktopDaytonaError>;
     readonly hasApiKey: Effect.Effect<boolean, DesktopDaytonaError>;
-    readonly request: (input: unknown) => Effect.Effect<string, DesktopDaytonaError>;
+    readonly request: (
+      input: unknown,
+    ) => Effect.Effect<DesktopDaytonaResponse, DesktopDaytonaError>;
     readonly writeApiKey: (key: unknown) => Effect.Effect<void, DesktopDaytonaError>;
     readonly forward: (input: unknown) => Effect.Effect<number, DesktopDaytonaError>;
     readonly close: (machineId: string) => Effect.Effect<void>;
@@ -99,30 +98,28 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.mapError(storageError), lock.withPermits(1));
 
   const hasApiKey = readApiKey.pipe(Effect.map((key) => key !== null));
-  const requestError = (status?: number) =>
-    new DesktopDaytonaError({
-      operation: "request",
-      ...(status === undefined ? {} : { status }),
-    });
-  const daytonaUrl = (value: string) => {
+  const requestError = () => new DesktopDaytonaError({ operation: "request" });
+  // The key goes only to these routes, so a compromised renderer cannot aim it elsewhere.
+  const allowedUrl = (method: string, value: string) => {
     let url: URL;
     try {
       url = new URL(value);
     } catch {
       return null;
     }
-    const sandboxApi =
-      url.origin === "https://app.daytona.io" &&
-      (url.pathname === "/api/sandbox" || url.pathname.startsWith("/api/sandbox/"));
-    const toolbox =
-      url.origin === "https://proxy.app.daytona.io" && url.pathname.startsWith("/toolbox/");
-    return url.protocol === "https:" && !url.username && !url.password && (sandboxApi || toolbox)
-      ? url
-      : null;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (url.origin === "https://proxy.app.daytona.io") {
+      return url.pathname.startsWith("/toolbox/") ? url : null;
+    }
+    if (url.origin !== "https://app.daytona.io") return null;
+    const { pathname } = url;
+    if (pathname === "/api/sandbox" || pathname.startsWith("/api/sandbox/")) return url;
+    if (pathname === "/api/snapshots") return method === "GET" || method === "POST" ? url : null;
+    return method === "GET" && /^\/api\/snapshots\/[^/]+$/.test(pathname) ? url : null;
   };
   const request = Effect.fn("DesktopDaytona.request")(function* (input: unknown) {
     if (!isDaytonaRequest(input)) return yield* requestError();
-    const url = daytonaUrl(input.url);
+    const url = allowedUrl(input.method, input.url);
     if (!url || (input.body !== undefined && input.body.length > 262_144))
       return yield* requestError();
     const key = yield* readApiKey;
@@ -141,13 +138,13 @@ const make = Effect.gen(function* () {
       Effect.provideService(HttpIncomingMessage.MaxBodySize, maximumBody),
       Effect.mapError(() => requestError()),
     );
+    // Electron flattens a failed invoke into text, so the status travels as data.
+    // A refusal's body can echo the request, so only a success returns one.
     if (response.status < 200 || response.status >= 300) {
       yield* Effect.ignore(body);
-      return yield* requestError(
-        response.status >= 100 && response.status <= 599 ? response.status : undefined,
-      );
+      return { status: response.status, body: "" };
     }
-    return yield* body;
+    return { status: response.status, body: yield* body };
   });
 
   const writeApiKey = Effect.fn("DesktopDaytona.writeApiKey")(

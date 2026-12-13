@@ -1,17 +1,42 @@
-# Daytona snapshot for T3 Code Cloud Agents
+# Daytona environment image for T3 Code Cloud Agents
 
-Build the Linux/amd64 image locally from the repository root to check the pinned tools and CLI flags:
+Nobody has to build or register this image. When **Create** is clicked, T3 Code prepares it in the
+user's Daytona account from the Dockerfile in this folder. The first machine waits for the build,
+which takes several minutes; the settings panel shows "Preparing environment image…" and can cancel.
+
+The app embeds the Dockerfile as `packages/client-runtime/src/cloud/dockerfile.ts`, so packaged
+clients need no checkout. `dockerfile.test.ts` fails when the copy drifts, so after editing the
+Dockerfile, update that constant to match. The Dockerfile must not use `COPY` or `ADD`: Daytona
+receives only its text, with no build context.
+
+## How the image is provisioned
+
+For the default snapshot name `t3code-v1`, `create()` takes the first path that works:
+
+1. **The snapshot exists and is active.** The sandbox is created from it, with no build.
+   If it is still building, T3 Code waits for it.
+2. **The snapshot is missing and the API key has `write:snapshots`.** T3 Code creates `t3code-v1`
+   from the embedded Dockerfile, waits for it, then creates the sandbox from it. Every later
+   machine takes path 1.
+3. **The key lacks `write:snapshots`** (Daytona answers `401` or `403`), or the snapshot cannot be
+   used (it failed to build or was deactivated). T3 Code builds the image inside the new sandbox
+   instead. This needs only `write:sandboxes`, but every machine repeats the build.
+
+Adding `write:snapshots` to the API key is optional. It only makes machines after the first start
+faster. An operator who prefers to manage the snapshot can still create it ahead of time; path 1
+then applies.
+
+```sh
+daytona-v0 snapshot create t3code-v1 --dockerfile infra/daytona/Dockerfile
+```
+
+Build the image locally from the repository root to check the pinned tools and CLI flags:
 
 ```sh
 docker build --platform linux/amd64 -t t3code-v1 infra/daytona
 ```
 
-For deployment, an operator creates the `t3code-v1` **container snapshot** in the Daytona organization
-used by the desktop app. With the [Daytona v0 CLI](https://www.daytona.io/docs/en/snapshots/):
-
-```sh
-daytona-v0 snapshot create t3code-v1 --dockerfile infra/daytona/Dockerfile
-```
+## What the image contains
 
 The image runs as `daytona` without sudo, with `T3CODE_CLOUD_MANAGED=1`. The server (`/opt/t3/t3`)
 and Claude Code, Codex and GitHub CLI (`/opt/t3-tools/bin`) are linked into `/usr/local/bin`.

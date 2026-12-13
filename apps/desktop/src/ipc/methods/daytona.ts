@@ -1,4 +1,4 @@
-import { DesktopDaytonaRequest } from "@t3tools/contracts";
+import { DesktopDaytonaRequest, DesktopDaytonaResponse } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -16,7 +16,7 @@ export const hasDaytonaApiKey = DesktopIpc.makeIpcMethod({
 export const requestDaytona = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.REQUEST_DAYTONA_CHANNEL,
   payload: DesktopDaytonaRequest,
-  result: Schema.String,
+  result: DesktopDaytonaResponse,
   handler: (request) =>
     Effect.flatMap(DesktopDaytona.DesktopDaytona, (daytona) => daytona.request(request)),
 });

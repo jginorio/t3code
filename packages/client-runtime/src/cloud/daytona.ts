@@ -1,7 +1,16 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { DAYTONA_DOCKERFILE } from "./dockerfile.ts";
 import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
 
 const sandboxes = "https://app.daytona.io/api/sandbox";
+const snapshots = "https://app.daytona.io/api/snapshots";
+const DEFAULT_SNAPSHOT = "t3code-v1";
+// The most a default Daytona organization allows one sandbox, and enough for the desktop stack.
+const RESOURCES = { cpu: 2, memory: 4, disk: 8 };
+// Image builds take minutes, so poll for up to 20 minutes before giving up.
+const BUILD_POLL_MS = 2_000;
+const BUILD_POLLS = 600;
 // Keep the API key on Daytona Cloud's two fixed origins, never on a preview host.
 const toolbox = "https://proxy.app.daytona.io/toolbox";
 const labels = { t3code: "true" };
@@ -21,6 +30,7 @@ const Execution = Schema.Struct({
   code: Schema.optionalKey(Schema.Int),
   result: Schema.String,
 });
+const Snapshot = Schema.Struct({ state: Schema.String });
 const Preview = Schema.Struct({ url: Schema.NonEmptyString });
 const SshAccess = Schema.Struct({ token: Schema.NonEmptyString });
 
@@ -58,6 +68,21 @@ function machine({ id, name, state }: typeof Sandbox.Type): CloudMachine {
   return { id, name, state: machineState(state) };
 }
 
+const httpStatuses = new WeakMap<Error, number>();
+
+const httpError = (status: number) => {
+  const error = new Error(`Daytona request failed (HTTP ${status}).`);
+  httpStatuses.set(error, status);
+  return error;
+};
+
+const httpStatus = (error: unknown) =>
+  error instanceof Error ? (httpStatuses.get(error) ?? null) : null;
+const lacksScope = (error: unknown) => httpStatus(error) === 401 || httpStatus(error) === 403;
+
+// A snapshot in one of these states will not become usable by waiting.
+const unusableSnapshot = new Set(["inactive", "error", "build_failed", "removing"]);
+
 function sandboxId(id: string) {
   if (!id || id === "." || id === "..") throw new Error("Invalid Daytona sandbox ID.");
   return encodeURIComponent(id);
@@ -69,7 +94,10 @@ async function read<A>(response: Response, schema: Schema.Schema<A>) {
   return data;
 }
 
-export function createDaytonaProvider(request: typeof fetch): CloudMachineProvider {
+export function createDaytonaProvider(
+  request: typeof fetch,
+  { pollMs = BUILD_POLL_MS }: { readonly pollMs?: number } = {},
+): CloudMachineProvider {
   async function send(
     method: "GET" | "POST" | "DELETE",
     url: string,
@@ -89,20 +117,79 @@ export function createDaytonaProvider(request: typeof fetch): CloudMachineProvid
           ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
           : {}),
       });
-    } catch (error) {
+    } catch {
       if (signal.aborted) throw new DOMException("Daytona request cancelled.", "AbortError");
-      if (
-        error instanceof Error &&
-        /^Daytona request failed(?: \(HTTP [1-5]\d{2}\))?\.?$/.test(error.message)
-      ) {
-        throw error;
-      }
       // The transport error can include the response body or request target.
-      // oxlint-disable-next-line eslint/preserve-caught-error -- replaced with a fixed message
       throw new Error("Daytona request failed.");
     }
-    if (!response.ok) throw new Error(`Daytona request failed (HTTP ${response.status}).`);
+    if (!response.ok) throw httpError(response.status);
     return response;
+  }
+
+  async function pause(signal: AbortSignal) {
+    try {
+      await Effect.runPromise(Effect.sleep(pollMs), { signal });
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
+    }
+  }
+
+  // The state of the named snapshot: null when it does not exist, undefined when the key may not read it.
+  async function snapshotState(signal: AbortSignal) {
+    try {
+      const response = await send("GET", `${snapshots}/${DEFAULT_SNAPSHOT}`, signal);
+      return (await read(response, Snapshot)).state;
+    } catch (error) {
+      if (httpStatus(error) === 404) return null;
+      if (lacksScope(error)) return undefined;
+      throw error;
+    }
+  }
+
+  async function waitForSnapshot(signal: AbortSignal) {
+    for (let poll = 0; poll < BUILD_POLLS; poll++) {
+      const state = await snapshotState(signal);
+      if (state === "active") return;
+      if (state === null || state === undefined || unusableSnapshot.has(state)) break;
+      await pause(signal);
+    }
+    throw new Error("Daytona environment image failed.");
+  }
+
+  async function waitForBuild(id: string, signal: AbortSignal) {
+    for (let poll = 0; poll < BUILD_POLLS; poll++) {
+      const built = machine(
+        await read(await send("GET", `${sandboxes}/${sandboxId(id)}`, signal), Sandbox),
+      );
+      if (built.state === "running") return built;
+      if (built.state !== "starting") break;
+      await pause(signal);
+    }
+    throw new Error("Daytona environment build failed.");
+  }
+
+  // Cheapest first: an existing snapshot, then one this key may cache, then a build for this sandbox alone.
+  async function prepareImage(signal: AbortSignal, announce: () => void) {
+    const state = await snapshotState(signal);
+    if (state === "active") return "snapshot";
+    if (state === undefined || (state !== null && unusableSnapshot.has(state))) return "inline";
+    announce();
+    if (state === null) {
+      try {
+        await send("POST", snapshots, signal, {
+          name: DEFAULT_SNAPSHOT,
+          buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE },
+          ...RESOURCES,
+        });
+      } catch (error) {
+        if (lacksScope(error)) return "inline";
+        // Another client began the same snapshot first.
+        if (httpStatus(error) !== 409) throw error;
+      }
+    }
+    await waitForSnapshot(signal);
+    return "snapshot";
   }
 
   async function start(id: string, signal: AbortSignal) {
@@ -144,16 +231,37 @@ export function createDaytonaProvider(request: typeof fetch): CloudMachineProvid
         query.set("cursor", page.nextCursor);
       }
     },
-    async create({ name, autoStopInterval }, signal) {
-      const response = await send("POST", sandboxes, signal, {
-        name,
-        snapshot: "t3code-v1",
-        user: "daytona",
-        public: false,
-        labels,
-        autoStopInterval,
-      });
-      return machine(await read(response, Sandbox));
+    async create({ name, autoStopInterval, snapshot, onPreparingImage }, signal) {
+      const base = { name, user: "daytona", public: false, labels, autoStopInterval };
+      if (snapshot !== undefined && snapshot !== DEFAULT_SNAPSHOT) {
+        return machine(
+          await read(await send("POST", sandboxes, signal, { ...base, snapshot }), Sandbox),
+        );
+      }
+      let announced = false;
+      const announce = () => {
+        if (announced) return;
+        announced = true;
+        onPreparingImage?.();
+      };
+      if ((await prepareImage(signal, announce)) === "snapshot") {
+        const body = { ...base, snapshot: DEFAULT_SNAPSHOT };
+        return machine(await read(await send("POST", sandboxes, signal, body), Sandbox));
+      }
+      announce();
+      const body = { ...base, buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE }, ...RESOURCES };
+      const created = machine(await read(await send("POST", sandboxes, signal, body), Sandbox));
+      try {
+        return await waitForBuild(created.id, signal);
+      } catch (error) {
+        // The caller never learns this ID, so nothing else can stop the build's compute.
+        await send(
+          "DELETE",
+          `${sandboxes}/${sandboxId(created.id)}`,
+          AbortSignal.timeout(30_000),
+        ).catch(() => undefined);
+        throw error;
+      }
     },
     async status(id, signal) {
       return machine(
