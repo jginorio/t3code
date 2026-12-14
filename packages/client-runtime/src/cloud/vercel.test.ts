@@ -1,3 +1,9 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the settings script the same way the sandbox's node does.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CloudMachineExpired } from "./errors.ts";
@@ -15,7 +21,13 @@ import {
   type VercelSandboxApi,
   type VercelSandboxHandle,
 } from "./vercel.ts";
-import { SANDBOX_IMAGES, SERVER_PORT, SERVE_SCRIPT, TOOLCHAIN_SCRIPT } from "./vercelBootstrap.ts";
+import {
+  CURSOR_PROVIDER_SETTINGS_SCRIPT,
+  SANDBOX_IMAGES,
+  SERVER_PORT,
+  SERVE_SCRIPT,
+  TOOLCHAIN_SCRIPT,
+} from "./vercelBootstrap.ts";
 
 const account: VercelAccount = {
   accessToken: "vercel-access-token-value",
@@ -222,6 +234,52 @@ describe("vercel sandbox driver", () => {
     expect(SERVE_SCRIPT.indexOf('. "$ENV_FILE"')).toBeLessThan(
       SERVE_SCRIPT.indexOf("nohup t3 serve"),
     );
+    expect(SERVE_SCRIPT).toContain(CURSOR_PROVIDER_SETTINGS_SCRIPT);
+    expect(SERVE_SCRIPT.indexOf("cursor.desired")).toBeLessThan(
+      SERVE_SCRIPT.indexOf("nohup t3 serve"),
+    );
+    expect(TOOLCHAIN_SCRIPT).not.toContain("cursor-agent");
+    expect(SERVE_SCRIPT).not.toContain(secrets.cursorApiKey);
+  });
+
+  it("enables the Cursor provider from CURSOR_API_KEY without writing the key into settings", () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cursor-settings-"));
+    const settingsPath = NodePath.join(home, ".t3", "userdata", "settings.json");
+    try {
+      NodeFS.mkdirSync(NodePath.join(home, ".t3", "userdata"), { recursive: true });
+      NodeFS.writeFileSync(
+        settingsPath,
+        `${JSON.stringify({ theme: "ocean", providerInstances: { codex: { driver: "codex" } } })}\n`,
+      );
+      NodeChildProcess.execFileSync(process.execPath, ["-e", CURSOR_PROVIDER_SETTINGS_SCRIPT], {
+        env: { ...process.env, HOME: home, CURSOR_API_KEY: "cursor-secret-value" },
+      });
+      const settings = JSON.parse(NodeFS.readFileSync(settingsPath, "utf8")) as {
+        theme: string;
+        providerInstances: {
+          cursor: { driver: string; enabled: boolean };
+          codex: { driver: string };
+        };
+      };
+      expect(settings).toMatchObject({ theme: "ocean" });
+      expect(settings.providerInstances.cursor).toEqual({ driver: "cursor", enabled: true });
+      expect(settings.providerInstances).toMatchObject({ codex: { driver: "codex" } });
+      expect(NodeFS.readFileSync(settingsPath, "utf8")).not.toContain("cursor-secret-value");
+      expect(
+        NodeFS.readFileSync(NodePath.join(home, ".config", "t3", "cursor.desired"), "utf8"),
+      ).toBe("on\n");
+      NodeChildProcess.execFileSync(process.execPath, ["-e", CURSOR_PROVIDER_SETTINGS_SCRIPT], {
+        env: { ...process.env, HOME: home, CURSOR_API_KEY: "" },
+      });
+      expect(JSON.parse(NodeFS.readFileSync(settingsPath, "utf8"))).toMatchObject({
+        providerInstances: { cursor: { driver: "cursor", enabled: true } },
+      });
+      expect(
+        NodeFS.readFileSync(NodePath.join(home, ".config", "t3", "cursor.desired"), "utf8"),
+      ).toBe("off\n");
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("installs inline when no snapshot is saved, using node 24 first", async () => {

@@ -11,7 +11,7 @@ A cloud thread runs T3 Code inside a [Vercel Sandbox](https://vercel.com/docs/sa
    - Claude Code with an API key: an `ANTHROPIC_API_KEY`. T3 does not ask for, store, or send a Claude subscription token. [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) say a product may not collect or intermediate Claude.ai credentials, and sign-in has to finish through Anthropic's own flow. The key is written into the sandbox and loaded by its T3 server. Saving a key again updates sandboxes that are already running and restarts that server. An API key counts as signed in, even when Claude has no subscription login.
    - Claude Code with a Claude subscription: after the sandbox is up, choose **Sign in to Claude in this sandbox**. T3 runs unmodified `claude auth login` in the sandbox and opens the URL Claude prints. Paste the one-time code Claude shows. That code is written to the login process and then discarded. The login stays in the sandbox and is never read back.
    - Codex: an OpenAI API key, sent as `OPENAI_API_KEY` and `CODEX_API_KEY`, or the contents of your own `~/.codex/auth.json`. The file is written as mode `600`. Don't paste a shared login. If you save an API key, Codex uses that and ignores the file.
-   - Cursor: a `CURSOR_API_KEY`.
+   - Cursor: a `CURSOR_API_KEY`. The sandbox's T3 already includes the Cursor provider and its SDK. The `cursor-agent` CLI is not installed. That provider stays off until this key is saved. Saving it turns the provider on in the sandbox and restarts the server there, so the thread's model list can include Cursor models.
 
 ## Start a thread
 

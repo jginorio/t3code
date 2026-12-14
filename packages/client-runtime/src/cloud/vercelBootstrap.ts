@@ -13,6 +13,7 @@ export const TOOLCHAIN_MARKER = "/opt/t3/.t3-toolchain-ready";
 
 /**
  * Installs t3, Claude Code, Codex, and gh outside $HOME. Run as root.
+ * Cursor does not get a CLI here. T3 0.1.16 talks to it through the SDK in the t3 binary.
  * The script has no credentials. GitHub SSH URLs are rewritten to HTTPS because
  * sandboxes often block port 22, which otherwise hangs plugin sync.
  */
@@ -74,14 +75,66 @@ chmod a-w /opt/t3 /opt/t3-tools || true
 `;
 
 /**
- * Starts the server, or restarts it when the provider env file changed.
+ * Turns the Cursor provider on when `CURSOR_API_KEY` is set.
+ * T3 leaves that provider disabled, so a key alone never publishes it.
+ * The SDK ships inside the t3 binary. This script does not print the key.
+ */
+export const CURSOR_PROVIDER_SETTINGS_SCRIPT = `const fs = require("fs");
+const path = require("path");
+const home = process.env.HOME || "";
+if (!home.startsWith("/")) process.exit(1);
+const hasKey = String(process.env.CURSOR_API_KEY || "").trim().length > 0;
+const desiredPath = path.join(home, ".config", "t3", "cursor.desired");
+fs.mkdirSync(path.dirname(desiredPath), { recursive: true });
+if (!hasKey) {
+  fs.writeFileSync(desiredPath, "off\\n");
+  fs.chmodSync(desiredPath, 0o600);
+  process.exit(0);
+}
+const settingsFile = path.join(home, ".t3", "userdata", "settings.json");
+let settings = {};
+if (fs.existsSync(settingsFile)) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+  } catch {
+    process.exit(1);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) process.exit(1);
+  settings = parsed;
+}
+const instances =
+  settings.providerInstances &&
+  typeof settings.providerInstances === "object" &&
+  !Array.isArray(settings.providerInstances)
+    ? settings.providerInstances
+    : {};
+const current =
+  instances.cursor && typeof instances.cursor === "object" && !Array.isArray(instances.cursor)
+    ? instances.cursor
+    : {};
+if (!(current.driver === "cursor" && current.enabled === true)) {
+  instances.cursor = Object.assign({}, current, { driver: "cursor", enabled: true });
+  settings.providerInstances = instances;
+  fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + "\\n");
+  fs.chmodSync(settingsFile, 0o600);
+}
+fs.writeFileSync(desiredPath, "on\\n");
+fs.chmodSync(desiredPath, 0o600);
+`;
+
+/**
+ * Starts the server, or restarts it when the provider env file or Cursor setting changed.
  * The file is sourced in this shell, so the background `t3` inherits the keys.
  * A command-level env does not: the sandbox drops it when the shell exits.
- * The script text has no credentials.
+ * The script text has no credentials. Cursor stays off until the key is present.
  */
 export const SERVE_SCRIPT = `set -eu
 ENV_FILE="$HOME/.config/t3/provider.env"
 STAMP="$HOME/.config/t3/provider.env.applied"
+CURSOR_DESIRED="$HOME/.config/t3/cursor.desired"
+CURSOR_APPLIED="$HOME/.config/t3/cursor.applied"
 PID_FILE="$HOME/.config/t3/t3.pid"
 ready() { curl -fsS --max-time 2 http://127.0.0.1:3773/.well-known/t3/environment 2>/dev/null; }
 stop_server() {
@@ -101,8 +154,22 @@ stop_server() {
     esac
   done
 }
+apply_cursor() {
+  set -a
+  if [ -f "$ENV_FILE" ]; then
+    . "$ENV_FILE"
+  fi
+  set +a
+  node - <<'EOF' >/dev/null
+${CURSOR_PROVIDER_SETTINGS_SCRIPT}
+EOF
+}
+apply_cursor
 restart=0
 if [ -f "$ENV_FILE" ] && ! cmp -s "$ENV_FILE" "$STAMP"; then
+  restart=1
+fi
+if [ -f "$CURSOR_DESIRED" ] && ! cmp -s "$CURSOR_DESIRED" "$CURSOR_APPLIED"; then
   restart=1
 fi
 if [ "$restart" = 1 ]; then
@@ -122,6 +189,7 @@ if ! ready; then
   GIT_SSH_COMMAND="ssh -o ConnectTimeout=5 -o BatchMode=yes" T3CODE_ENVIRONMENT_MACHINE_KIND=cloud nohup t3 serve --host 0.0.0.0 --port 3773 </dev/null >/dev/null 2>&1 &
   echo $! > "$PID_FILE"
   if [ -f "$ENV_FILE" ]; then cp "$ENV_FILE" "$STAMP"; fi
+  if [ -f "$CURSOR_DESIRED" ]; then cp "$CURSOR_DESIRED" "$CURSOR_APPLIED"; fi
   for _ in $(seq 1 30); do
     sleep 1
     if ready; then exit 0; fi
