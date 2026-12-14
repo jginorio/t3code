@@ -252,6 +252,50 @@ const registerSwitchedOffEnvironment = Effect.gen(function* () {
 });
 
 describe("connection onboarding", () => {
+  it.effect(
+    "refreshes a signed cloud host without accumulating stale routes or minting another session",
+    () => {
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      return Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const onboarding = yield* Onboarding.ConnectionOnboarding;
+        const cloudMachine = { provider: "fake", machineId: "sandbox" };
+        const environmentId = yield* onboarding.registerPairing({
+          ...PAIRING_INPUT,
+          expectedEnvironmentId: PAIRED_ENVIRONMENT_ID,
+          cloudMachine,
+        });
+        const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId)!;
+        assert(entry.target._tag === "BearerConnectionTarget");
+        const { connectionId } = entry.target;
+        expect(connectionId).not.toContain(PAIRING_INPUT.host);
+        yield* onboarding.updateBearer({
+          environmentId,
+          connectionId,
+          httpBaseUrl: "https://new.example.test",
+        });
+        const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId)!;
+        expect(connectionRoutes(saved)).toHaveLength(1);
+        expect(Option.getOrNull(saved.profile)).toMatchObject({
+          cloudMachine,
+          connectionId,
+          httpBaseUrl: "https://new.example.test/",
+          wsBaseUrl: "wss://new.example.test/",
+        });
+        expect(calls.filter(({ url }) => url.endsWith("/oauth/token"))).toHaveLength(1);
+      }).pipe(
+        Effect.provide(
+          layerPairingOnboarding(
+            undefined,
+            calls,
+            undefined,
+            new BearerConnectionCredential({ token: "bearer-token" }),
+          ),
+        ),
+      );
+    },
+  );
+
   it.effect("prepares a persisted bearer registration from pairing details", () =>
     Effect.gen(function* () {
       const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
@@ -609,6 +653,33 @@ describe("connection onboarding", () => {
                 }),
               )
             : Layer.empty,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("pairs a cloud sandbox with bearer even when the host and device could use DPoP", () =>
+    Effect.gen(function* () {
+      const registration = yield* preparePairingRegistration({
+        host: "remote.example.test",
+        pairingCode: "pairing-token",
+        cloudMachine: { provider: "fake", machineId: "sandbox" },
+      });
+      expect(registration.credential).toMatchObject({
+        _tag: "BearerConnectionCredential",
+        token: "bearer-token",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerPairingOnboarding({ accessTokenRenewal: true }),
+          Layer.succeed(
+            ManagedRelay.ManagedRelayDpopSigner,
+            ManagedRelay.ManagedRelayDpopSigner.of({
+              thumbprint: Effect.succeed("device-key"),
+              createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
+            }),
+          ),
         ),
       ),
     ),

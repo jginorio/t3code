@@ -102,6 +102,10 @@ export function isWslSettingsRowVisible(input: {
   return state ? state.available || state.enabled || state.wslOnly : error !== null;
 }
 
+export function supportsCloudMachines(bridge: DesktopBridge | undefined): boolean {
+  return bridge?.cloudMachines === true;
+}
+
 /**
  * Once client/server versions match, this passive Version label follows the sidebar update action,
  * including retryable failures. Rechecks retain downloaded-update labels; `state` is null outside desktop.

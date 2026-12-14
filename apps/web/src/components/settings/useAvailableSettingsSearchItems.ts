@@ -13,7 +13,7 @@ import { usePeerLinkHosts } from "~/state/peerLinks";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
+import { isWslSettingsRowVisible, supportsCloudMachines } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
   filterAvailableSettingsSearchItems,
@@ -103,6 +103,7 @@ export function useAvailableSettingsSearchItems() {
     hasEnvironment,
     hasProviderSettingsEnvironment,
     canManageLocalBackend,
+    canManageCloudMachines: canMaintain && supportsCloudMachines(window.desktopBridge),
     isWslSettingsRowVisible: wslSettingsRowVisible,
     hasThreadAutoSettlement,
     managedTunnelActive,

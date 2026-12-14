@@ -22,6 +22,9 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
     ...ConnectionProfileBase,
     httpBaseUrl: Schema.String,
     wsBaseUrl: Schema.String,
+    cloudMachine: Schema.optionalKey(
+      Schema.Struct({ provider: Schema.String, machineId: Schema.String }),
+    ),
     learned: Schema.optionalKey(Schema.Literal(true)),
     authorization: Schema.optionalKey(Schema.Literal("t3-connect")),
     /**

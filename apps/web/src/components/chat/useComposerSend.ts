@@ -2,6 +2,11 @@ import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
+import {
+  linkCloudQueue,
+  type CloudQueuePayload,
+  type CloudQueueSender,
+} from "../../connection/cloudThreadProvision";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
@@ -225,6 +230,21 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  /**
+   * Where a Cloud thread's messages wait for its sandbox: null when the thread has none. A send
+   * that `accepts` goes in the queue instead of being sent, and `delivered` is what it takes to
+   * send one out of it once the sandbox is paired.
+   */
+  readonly cloudQueue: {
+    readonly key: string | null;
+    readonly accepts: () => boolean;
+    readonly enqueue: (message: {
+      readonly id: string;
+      readonly prompt: string;
+      readonly createdAt: string;
+      readonly payload: CloudQueuePayload;
+    }) => boolean;
+  };
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
@@ -331,6 +351,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const {
+    cloudQueue,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -461,6 +482,10 @@ export function useComposerSend(input: ComposerSendInput) {
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
+      /** The content came from the cloud queue, so the composer's own draft is left as it is. */
+      readonly keepDraft?: boolean;
+      /** Called once the message is taken for sending, the point it can no longer be sent again. */
+      readonly onAccepted?: () => void;
     },
   ) => {
     e?.preventDefault();
@@ -1533,12 +1558,15 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    clearComposerDraftContent(composerDraftTarget);
-    // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
-    if (currentRouteThreadKeyRef.current === routeThreadKey) {
-      promptRef.current = "";
-      composerRef.current?.resetCursorState();
+    if (!detachedOverride?.keepDraft) {
+      clearComposerDraftContent(composerDraftTarget);
+      // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
+      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
+      }
     }
+    detachedOverride?.onAccepted?.();
 
     const title = deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
@@ -1949,6 +1977,121 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
+  // Takes what is in the composer into the cloud queue and clears the composer, as a send would.
+  const queueCloudMessage = async () => {
+    const live = composerRef.current?.getSendContext();
+    if (!live) return false;
+    // Images still being prepared finish first, as for any send.
+    const held = holdComposerSend(composerDraftTarget);
+    if (held && (await held).status === "cancelled") return true;
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const sendCtx = draft
+      ? {
+          ...live,
+          prompt: draft.prompt,
+          images: draft.images,
+          files: draft.files,
+          terminalContexts: draft.terminalContexts,
+          previewAnnotations: draft.previewAnnotations,
+          reviewComments: draft.reviewComments,
+          threadContexts: draft.threadContexts,
+          environmentContexts: draft.environmentContexts,
+        }
+      : live;
+    if (!sendCtx.providerAvailable) return true;
+    const replyTo = draft?.replyTo ?? null;
+    const prompt = withReplyReference(sendCtx.prompt, replyTo);
+    const { sendableTerminalContexts, hasSendableContent } = deriveComposerSendState({
+      prompt,
+      imageCount: sendCtx.images.length + sendCtx.files.length,
+      terminalContexts: sendCtx.terminalContexts,
+      elementContextCount:
+        (replyTo === null ? 0 : 1) +
+        sendCtx.previewAnnotations.length +
+        sendCtx.reviewComments.length +
+        sendCtx.threadContexts.length +
+        sendCtx.environmentContexts.length,
+    });
+    if (!hasSendableContent) return true;
+    const snapshot = snapshotComposerSend({
+      ...sendCtx,
+      prompt,
+      sendableTerminalContexts,
+      replyTo,
+    });
+    const createdAt = new Date().toISOString();
+    const id = newMessageId();
+    const attachments = optimisticMessageAttachments(snapshot.attachments);
+    const queued = cloudQueue.enqueue({
+      id,
+      prompt: snapshot.messageText,
+      createdAt,
+      payload: {
+        sendContext: { ...sendCtx, prompt },
+        snapshot,
+        message: {
+          id,
+          role: "user",
+          text: snapshot.messageText,
+          ...(attachments.length > 0 ? { attachments } : {}),
+          runId: null,
+          createdAt,
+          updatedAt: createdAt,
+          streaming: false,
+        },
+      },
+    });
+    if (!queued) return false;
+    clearComposerDraftContent(composerDraftTarget);
+    if (currentRouteThreadKeyRef.current === routeThreadKey) {
+      promptRef.current = "";
+      composerRef.current?.resetCursorState();
+    }
+    return true;
+  };
+  // Sends one queued message for real, now that the thread is on its sandbox. It resolves true
+  // once the message was taken for sending; false means it is still queued and nothing was sent.
+  const sendQueuedCloudMessage: CloudQueueSender = async (message, take) => {
+    // The draft has to have moved onto the sandbox's environment, and the thread has to be there.
+    if (!activeThread || sendInFlightRef.current) return false;
+    const payload = message.payload;
+    const live = composerRef.current?.getSendContext();
+    const sendContext =
+      payload?.sendContext ??
+      (live
+        ? {
+            ...live,
+            prompt: message.prompt,
+            images: [],
+            files: [],
+            terminalContexts: [],
+            previewAnnotations: [],
+            reviewComments: [],
+            threadContexts: [],
+            environmentContexts: [],
+          }
+        : null);
+    if (!sendContext) return false;
+    let accepted = false;
+    await onSendLatest(undefined, isServerThread ? "queue" : "auto", "foreground", undefined, {
+      prompt: sendContext.prompt,
+      sendContext,
+      keepDraft: true,
+      onAccepted: () => {
+        accepted = true;
+        // A draft that is sent becomes a thread, whose later messages share this queue.
+        const promoted =
+          draftId !== null && cloudQueue.key !== null
+            ? useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo
+            : null;
+        if (promoted && cloudQueue.key !== null) {
+          linkCloudQueue(scopedThreadKey(promoted), cloudQueue.key);
+        }
+        take();
+      },
+    });
+    return accepted;
+  };
   const reportDraftChangedBeforeSend = () => {
     if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
     setThreadError(
@@ -1991,6 +2134,10 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    // A Cloud thread's messages wait for its sandbox, which starts in the background.
+    if (!args[4] && !sendInFlightRef.current && cloudQueue.accepts()) {
+      if (await queueCloudMessage()) return;
+    }
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
@@ -2002,5 +2149,5 @@ export function useComposerSend(input: ComposerSendInput) {
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
   const captureDetachedSend = useStableCallback(() => onSend);
-  return { onSend: onSendWithRouting, captureDetachedSend };
+  return { onSend: onSendWithRouting, captureDetachedSend, sendQueuedCloudMessage };
 }

@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
+import * as DesktopDaytona from "../app/DesktopDaytona.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -398,6 +399,7 @@ function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean 
 export const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const daytona = yield* DesktopDaytona.DesktopDaytona;
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
@@ -1021,6 +1023,7 @@ export const make = Effect.gen(function* () {
                 { concurrency: "unbounded" },
               ),
               sshEnvironment.closeAllTunnels,
+              daytona.closeAll,
             ],
             { concurrency: "unbounded" },
           );

@@ -307,6 +307,7 @@ import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query"
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
+import { wakeCloudEnvironment } from "~/connection/cloudMachines";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -452,6 +453,10 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
+import { useCloudDraftProvisioning, useCloudQueueDelivery } from "./chat/useCloudDraftProvisioning";
+import { formatProviderDriverKindLabel } from "../providerModels";
+import { CloudProvisionStatus } from "./cloud/CloudProvisionStatus";
+import { useCloudDesktopAvailable } from "~/state/cloudThreads";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -1274,6 +1279,7 @@ export default function ChatView(props: ChatViewProps) {
     return labels;
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
+  const desktopAvailable = useCloudDesktopAvailable(activeThreadRef?.environmentId ?? null);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
@@ -1625,7 +1631,15 @@ export default function ChatView(props: ChatViewProps) {
         return environment ? [environment] : [];
       })
     : EMPTY_AUTO_UPDATE_ENVIRONMENTS;
-  const systemComposerBannerItems = useSystemComposerBanners({
+  const cloudDraft = useCloudDraftProvisioning({
+    draftId,
+    draftThread,
+    activeProject: activeProject ?? null,
+    activeProjectIsScratch,
+    environmentId,
+    routeThreadKey,
+  });
+  const systemBannerItems = useSystemComposerBanners({
     activeEnvironment,
     activeEnvironmentUnavailable,
     activeEnvironmentUnavailableState,
@@ -1635,6 +1649,7 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
+  const systemComposerBannerItems = [...cloudDraft.bannerItems, ...systemBannerItems];
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -1891,8 +1906,13 @@ export default function ChatView(props: ChatViewProps) {
           { ...codexFeedbackMessage(submission, "assistant", messages), runId: null },
         ],
   );
+  // Messages waiting for the cloud sandbox read as sent; they go out once it is ready.
+  const timelineOptimisticMessages =
+    cloudDraft.pendingMessages.length === 0
+      ? optimisticUserMessages
+      : [...optimisticUserMessages, ...cloudDraft.pendingMessages];
   const timelineEntriesInput = {
-    optimisticMessages: optimisticUserMessages,
+    optimisticMessages: timelineOptimisticMessages,
     anchoredMessages: anchoredTimelineMessages,
     attachmentUrlById: timelineAttachmentUrlById,
     ...(serverProjection === null
@@ -1918,7 +1938,7 @@ export default function ChatView(props: ChatViewProps) {
     ...timelineEntriesInput,
     visibleTurnItems: serverTimelineRows,
   });
-  const draftTimelineEntries = optimisticUserMessages.map(
+  const draftTimelineEntries = timelineOptimisticMessages.map(
     (message) =>
       ({
         id: message.id,
@@ -2032,6 +2052,17 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const wakeOpenedThread = useStableCallback(() => {
+    if (environmentById.get(environmentId)?.connection.phase !== "connected") {
+      wakeCloudEnvironment(environmentId);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Wake on navigation, never on an idle machine disconnecting.
+  useEffect(() => {
+    if (!backgroundThread && !embedded && currentRouteThreadKeyRef.current === routeThreadKey) {
+      wakeOpenedThread();
+    }
+  }, [backgroundThread, embedded, routeThreadKey, wakeOpenedThread]);
   const ownerDocument = view.document;
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
@@ -2825,6 +2856,7 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const {
     activateRightPanelSurfaceStable,
+    addDesktopSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
@@ -3477,7 +3509,8 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
+  const { onSend, captureDetachedSend, sendQueuedCloudMessage } = useComposerSend({
+    cloudQueue: cloudDraft.queue,
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3556,6 +3589,12 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+  });
+  const cloudDelivery = useCloudQueueDelivery({
+    queueKey: cloudDraft.queue.key,
+    environmentId,
+    send: sendQueuedCloudMessage,
+    providerSignedOut: activeProviderStatus?.auth.status === "unauthenticated",
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4079,6 +4118,16 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+            <CloudProvisionStatus
+              queueKey={cloudDraft.queue.key}
+              draftId={draftId}
+              signInProvider={
+                cloudDelivery.waitingForSignIn && activeProviderStatus
+                  ? activeProviderStatus.displayName?.trim() ||
+                    formatProviderDriverKindLabel(activeProviderStatus.driver)
+                  : null
+              }
+            />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}
@@ -4363,6 +4412,7 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`Workspace folder missing`
                                         : null) ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
+                                      cloudDraft.sendBlockReason ??
                                       (isEnvironmentChanging
                                         ? gt`Preparing machine`
                                         : isRevertingCheckpoint
@@ -4760,6 +4810,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
+          onAddDesktop={addDesktopSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
@@ -4769,6 +4820,7 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
+          desktopAvailable={desktopAvailable}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}
