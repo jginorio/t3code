@@ -23567,5 +23567,17 @@
   "2c975f55cb518dfc": "Mit keinem Thread verknüpft",
   "c38440c70efebce7": ["Thread ", ["thread"]],
   "ea7f0b994febe2b8": "Starte eine Cloud-Sandbox aus einem neuen Thread, indem du im Composer Cloud auswählst. Jeder Cloud-Thread erhält eine eigene Sandbox.",
-  "9df348972f9b8c5f": "Gilt für Cloud-Threads, die du ab jetzt startest."
+  "9df348972f9b8c5f": "Gilt für Cloud-Threads, die du ab jetzt startest.",
+  "92bbe361ec231d92": "Ein Desktop ist nur in Cloud-Threads verfügbar.",
+  "d53e868b79e0b399": "In Cloud-Threads verfügbar.",
+  "f4c8c5d9db2384ac": "Den Desktop dieser Cloud-Maschine ansehen.",
+  "71c8abb14cab67d7": "Desktop der Cloud-Maschine",
+  "53092121ca7de57b": "Nur ansehen",
+  "bce53f3e09900999": "Desktop beenden",
+  "78f83342077374a2": "Desktop wird gestartet…",
+  "e8a067b8d0f6ad9d": "Diese Maschine ist angehalten.",
+  "d14ac9000d03acd3": "Maschine aufwecken",
+  "9a195a194a2fd050": "Der Desktop ist beendet.",
+  "49c87578feb5c8e5": "Desktop starten",
+  "837ab6bedad6b21d": "Der Desktop konnte nicht geöffnet werden."
 }

@@ -29,7 +29,8 @@ function setup(initial: CloudMachine["state"] = "running", issuance = "issuance"
       throw new Error("Unexpected command");
     }),
     getConnection: vi.fn(async (_id: string, port: number) => `https://${port}.example.test`),
-    desktop: async () => "https://desktop.example.test",
+    desktop: vi.fn(async () => "https://desktop.example.test"),
+    stopDesktop: vi.fn(async () => {}),
     sshAccess: async () => "temporary",
   } satisfies CloudMachineProvider;
   const platform = {
@@ -66,6 +67,26 @@ describe("device cloud operations", () => {
       },
       "synthetic",
     );
+  });
+
+  it("mints a desktop link for an embedded view, and stops Computer Use without a busy slot", async () => {
+    const { machines, provider, platform } = setup("running", "desktop-link");
+    expect(await machines.desktopUrl("box")).toBe("https://desktop.example.test");
+    expect(platform.openExternal).not.toHaveBeenCalled();
+    expect(machines.getSnapshot().phase).toBe("idle");
+    await machines.stopDesktop("box");
+    expect(provider.stopDesktop).toHaveBeenCalledWith("box", expect.any(AbortSignal));
+  });
+
+  it("wakes a stopped machine before starting its desktop, and stays quiet when it cannot", async () => {
+    const { machines, provider } = setup("stopped", "desktop-wake");
+    expect(await machines.desktopUrl("box")).toBe("https://desktop.example.test");
+    expect(provider.start).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(provider, "desktop");
+    expect(await machines.desktopUrl("box")).toBeUndefined();
+    expect(machines.getSnapshot().phase).toBe("failed");
+    Reflect.deleteProperty(provider, "stopDesktop");
+    await expect(machines.stopDesktop("box")).resolves.toBeUndefined();
   });
 
   it("starts the server with a fast-failing ssh for git URLs the image does not rewrite", async () => {

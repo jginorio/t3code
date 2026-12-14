@@ -61,6 +61,7 @@ function panel(activeSurface: RightPanelSurface) {
     onAddPullRequest: noop,
     onAddPullRequests: noop,
     onAddDevice: noop,
+    onAddDesktop: noop,
     browserAvailable: true,
     terminalAvailable: true,
     diffAvailable: true,
@@ -68,6 +69,7 @@ function panel(activeSurface: RightPanelSurface) {
     pullRequestAvailable: true,
     pullRequestsAvailable: true,
     deviceAvailable: true,
+    desktopAvailable: true,
     children: (
       <div data-testid="surface-content">
         {/* Stands in for ServerBrowserSurface, whose page canvas handles thumb buttons itself. */}
@@ -169,6 +171,42 @@ describe("add surface launcher", () => {
       expect(onAddFiles).toHaveBeenCalledTimes(1);
     });
     await expect.element(menu).not.toBeInTheDocument();
+  });
+});
+
+describe("Desktop surface menu item", () => {
+  const emptyPanel = (extra: Partial<RightPanelTabsProps>) => (
+    <RightPanelTabs
+      {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+      open
+      surfaces={[]}
+      activeSurfaceId={null}
+      keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+      {...extra}
+    >
+      {null}
+    </RightPanelTabs>
+  );
+
+  it("opens with C on a cloud thread", async () => {
+    const onAddDesktop = vi.fn();
+    await using _screen = await render(emptyPanel({ onAddDesktop, desktopAvailable: true }));
+    await expect.element(page.getByRole("button", { name: /Desktop/ })).toBeVisible();
+    await userEvent.keyboard("c");
+    await vi.waitFor(() => {
+      expect(onAddDesktop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("is disabled with a hint on a local thread", async () => {
+    const onAddDesktop = vi.fn();
+    await using screen = await render(emptyPanel({ onAddDesktop, desktopAvailable: false }));
+    const row = screen.container.querySelector('[aria-disabled="true"]');
+    expect(row?.textContent).toContain("Desktop");
+    await userEvent.hover(row!);
+    await expect.element(page.getByText("Available on cloud threads.")).toBeVisible();
+    await userEvent.keyboard("c");
+    expect(onAddDesktop).not.toHaveBeenCalled();
   });
 });
 

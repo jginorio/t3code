@@ -23497,5 +23497,17 @@
   "2c975f55cb518dfc": "No vinculado a ningún hilo",
   "c38440c70efebce7": ["Hilo ", ["thread"]],
   "ea7f0b994febe2b8": "Inicia un sandbox en la nube desde un hilo nuevo eligiendo Nube en el compositor. Cada hilo en la nube tiene su propio sandbox.",
-  "9df348972f9b8c5f": "Se aplica a los hilos en la nube que inicies a partir de ahora."
+  "9df348972f9b8c5f": "Se aplica a los hilos en la nube que inicies a partir de ahora.",
+  "92bbe361ec231d92": "Un escritorio solo está disponible en hilos en la nube.",
+  "d53e868b79e0b399": "Disponible en hilos en la nube.",
+  "f4c8c5d9db2384ac": "Mira el escritorio de esta máquina en la nube.",
+  "71c8abb14cab67d7": "Escritorio de la máquina en la nube",
+  "53092121ca7de57b": "Solo ver",
+  "bce53f3e09900999": "Detener escritorio",
+  "78f83342077374a2": "Iniciando el escritorio…",
+  "e8a067b8d0f6ad9d": "Esta máquina está detenida.",
+  "d14ac9000d03acd3": "Reactivar máquina",
+  "9a195a194a2fd050": "El escritorio está detenido.",
+  "49c87578feb5c8e5": "Iniciar escritorio",
+  "837ab6bedad6b21d": "No se pudo abrir el escritorio."
 }

@@ -27,6 +27,7 @@ const RIGHT_PANEL_KINDS = [
   "file",
   "preview",
   "device",
+  "desktop",
   "terminal",
   "pull-request",
   "pull-requests",
@@ -62,6 +63,8 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  /** The desktop of the cloud machine the thread runs on, when its provider offers one. */
+  | { id: "desktop"; kind: "desktop" }
   | {
       id: "files";
       kind: "files";
@@ -353,6 +356,8 @@ const singletonSurface = (
       return { id: "subagents", kind };
     case "device":
       return { id: "device", kind };
+    case "desktop":
+      return { id: "desktop", kind };
   }
 };
 

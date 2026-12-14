@@ -25147,5 +25147,17 @@
   "2c975f55cb518dfc": "Niepowiązana z wątkiem",
   "c38440c70efebce7": ["Wątek ", ["thread"]],
   "ea7f0b994febe2b8": "Uruchom piaskownicę w chmurze z nowego wątku, wybierając Chmura w kompozytorze. Każdy wątek w chmurze ma własną piaskownicę.",
-  "9df348972f9b8c5f": "Dotyczy wątków w chmurze uruchamianych od teraz."
+  "9df348972f9b8c5f": "Dotyczy wątków w chmurze uruchamianych od teraz.",
+  "92bbe361ec231d92": "Pulpit jest dostępny tylko w wątkach w chmurze.",
+  "d53e868b79e0b399": "Dostępne w wątkach w chmurze.",
+  "f4c8c5d9db2384ac": "Podejrzyj pulpit tej maszyny w chmurze.",
+  "71c8abb14cab67d7": "Pulpit maszyny w chmurze",
+  "53092121ca7de57b": "Tylko podgląd",
+  "bce53f3e09900999": "Zatrzymaj pulpit",
+  "78f83342077374a2": "Uruchamianie pulpitu…",
+  "e8a067b8d0f6ad9d": "Ta maszyna jest zatrzymana.",
+  "d14ac9000d03acd3": "Wybudź maszynę",
+  "9a195a194a2fd050": "Pulpit jest zatrzymany.",
+  "49c87578feb5c8e5": "Uruchom pulpit",
+  "837ab6bedad6b21d": "Nie udało się otworzyć pulpitu."
 }

@@ -911,6 +911,7 @@ export function IssuesPage() {
             onAddPullRequest={() => undefined}
             onAddPullRequests={() => undefined}
             onAddDevice={() => undefined}
+            onAddDesktop={() => undefined}
             browserAvailable={false}
             terminalAvailable={false}
             diffAvailable={false}
@@ -918,6 +919,7 @@ export function IssuesPage() {
             pullRequestAvailable={false}
             pullRequestsAvailable={false}
             deviceAvailable={false}
+            desktopAvailable={false}
           >
             <PullRequestMarkdownPanelContext value={rightPanelRef}>
               {renderedSurface.kind === "issue" ? (

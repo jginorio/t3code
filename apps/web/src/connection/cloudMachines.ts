@@ -2,6 +2,7 @@ import {
   cloudMachineRegistry,
   createCloudMachines,
   createDaytonaProvider,
+  createDesktopLeases,
 } from "@t3tools/client-runtime/cloud";
 import { connectionRoutes, type ConnectionCatalogEntry } from "@t3tools/client-runtime/connection";
 import { runAtomCommand, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
@@ -53,12 +54,19 @@ function cloudProfile(entry: ConnectionCatalogEntry) {
 }
 
 /** The cloud machine a connected environment runs on, or null for any other environment. */
-export function cloudMachineIdFor(
+export function cloudMachineFor(
   catalog: { readonly entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry> },
   environmentId: EnvironmentId,
 ) {
   const entry = catalog.entries.get(environmentId);
-  return (entry && cloudProfile(entry)?.cloudMachine?.machineId) ?? null;
+  return (entry && cloudProfile(entry)?.cloudMachine) ?? null;
+}
+
+export function cloudMachineIdFor(
+  catalog: { readonly entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry> },
+  environmentId: EnvironmentId,
+) {
+  return cloudMachineFor(catalog, environmentId)?.machineId ?? null;
 }
 
 function savedMachine(id: string) {
@@ -170,6 +178,11 @@ export const cloudMachines = createCloudMachines({
   },
   forward: (input) => desktop().forward(input),
   closeForward: (id) => desktop().close(id),
+});
+
+// Computer Use keeps running only while a Desktop surface is open, and for a short grace after.
+export const desktopLeases = createDesktopLeases({
+  stop: (machineId) => cloudMachines.stopDesktop(machineId),
 });
 
 // Only user intent wakes paid compute. In particular, never call this from the retry supervisor.

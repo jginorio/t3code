@@ -5,8 +5,11 @@ import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
-import { cloudMachineIdFor, cloudMachines } from "../connection/cloudMachines";
-import { DEFAULT_CLOUD_IDLE_MINUTES } from "../connection/cloudThreads.logic";
+import { cloudMachineFor, cloudMachineIdFor, cloudMachines } from "../connection/cloudMachines";
+import {
+  DEFAULT_CLOUD_IDLE_MINUTES,
+  desktopSurfaceAvailable,
+} from "../connection/cloudThreads.logic";
 import { getLocalStorageItem, useLocalStorage } from "../hooks/useLocalStorage";
 import { usePrimaryEnvironmentId } from "./environments";
 import { useEnvironmentScope } from "./session";
@@ -59,6 +62,19 @@ export function useCloudMachinesSnapshot() {
 export function useCloudMachineId(environmentId: EnvironmentId | null) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   return environmentId === null ? null : cloudMachineIdFor(catalog, environmentId);
+}
+
+/** The machine an environment runs on, with the provider it belongs to; null for any other. */
+export function useCloudMachine(environmentId: EnvironmentId | null) {
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  return environmentId === null ? null : cloudMachineFor(catalog, environmentId);
+}
+
+/** Whether the Desktop surface is offered for a thread running on this environment. */
+export function useCloudDesktopAvailable(environmentId: EnvironmentId | null) {
+  const bridgeAvailable = useCloudMachinesAvailable();
+  const cloudMachine = useCloudMachine(environmentId);
+  return desktopSurfaceAvailable({ bridgeAvailable, cloudMachine });
 }
 
 /** Asks Daytona once whether a key is saved, so the composer can say so before a send. */

@@ -1,3 +1,5 @@
+import { cloudProviderSupportsDesktop } from "@t3tools/client-runtime/cloud";
+
 export const DEFAULT_CLOUD_IDLE_MINUTES = 30;
 
 // The server stops an idle sandbox, so a day is already far past anything useful.
@@ -59,4 +61,17 @@ export function cloudSendBlock(input: {
   if (input.provisioning) return "provisioning";
   if (!input.keyChecked) return "checking";
   return input.keyConfigured ? null : "missing-key";
+}
+
+/** Whether a thread can show its machine's desktop: a cloud thread whose provider offers one. */
+export function desktopSurfaceAvailable(input: {
+  readonly bridgeAvailable: boolean;
+  readonly cloudMachine: { readonly provider: string } | null;
+  readonly capabilities?: Parameters<typeof cloudProviderSupportsDesktop>[1];
+}): boolean {
+  return (
+    input.bridgeAvailable &&
+    input.cloudMachine !== null &&
+    cloudProviderSupportsDesktop(input.cloudMachine.provider, input.capabilities)
+  );
 }

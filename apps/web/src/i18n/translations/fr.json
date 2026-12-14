@@ -23605,5 +23605,17 @@
   "2c975f55cb518dfc": "Non lié à un fil",
   "c38440c70efebce7": ["Fil ", ["thread"]],
   "ea7f0b994febe2b8": "Démarrez une sandbox cloud depuis un nouveau fil en choisissant Cloud dans le compositeur. Chaque fil cloud a sa propre sandbox.",
-  "9df348972f9b8c5f": "S'applique aux fils cloud que vous démarrez à partir de maintenant."
+  "9df348972f9b8c5f": "S'applique aux fils cloud que vous démarrez à partir de maintenant.",
+  "92bbe361ec231d92": "Un bureau n'est disponible que dans les fils cloud.",
+  "d53e868b79e0b399": "Disponible dans les fils cloud.",
+  "f4c8c5d9db2384ac": "Regardez le bureau de cette machine cloud.",
+  "71c8abb14cab67d7": "Bureau de la machine cloud",
+  "53092121ca7de57b": "Lecture seule",
+  "bce53f3e09900999": "Arrêter le bureau",
+  "78f83342077374a2": "Démarrage du bureau…",
+  "e8a067b8d0f6ad9d": "Cette machine est arrêtée.",
+  "d14ac9000d03acd3": "Réveiller la machine",
+  "9a195a194a2fd050": "Le bureau est arrêté.",
+  "49c87578feb5c8e5": "Démarrer le bureau",
+  "837ab6bedad6b21d": "Impossible d'ouvrir le bureau."
 }

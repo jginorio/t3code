@@ -23197,5 +23197,17 @@
   "2c975f55cb518dfc": "Not linked to a thread",
   "c38440c70efebce7": ["Thread ", ["thread"]],
   "ea7f0b994febe2b8": "Start a cloud sandbox from a new thread by choosing Cloud in the composer. Each cloud thread gets its own sandbox.",
-  "9df348972f9b8c5f": "Applies to cloud threads you start from now on."
+  "9df348972f9b8c5f": "Applies to cloud threads you start from now on.",
+  "92bbe361ec231d92": "A desktop is only available on cloud threads.",
+  "d53e868b79e0b399": "Available on cloud threads.",
+  "f4c8c5d9db2384ac": "Watch this cloud machine's desktop.",
+  "71c8abb14cab67d7": "Cloud machine desktop",
+  "53092121ca7de57b": "View only",
+  "bce53f3e09900999": "Stop desktop",
+  "78f83342077374a2": "Starting desktop…",
+  "e8a067b8d0f6ad9d": "This machine is stopped.",
+  "d14ac9000d03acd3": "Wake machine",
+  "9a195a194a2fd050": "The desktop is stopped.",
+  "49c87578feb5c8e5": "Start desktop",
+  "837ab6bedad6b21d": "Could not open the desktop."
 }

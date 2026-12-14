@@ -271,6 +271,24 @@ export function createCloudMachines(platform: Platform) {
         signal.throwIfAborted();
         await platform.openExternal(url);
       }),
+    // A signed link to the machine's desktop for an embedded view, starting Computer Use. Only
+    // something the user opened may call this; it resolves to nothing if it did not get a link.
+    async desktopUrl(id: string) {
+      let url: string | undefined;
+      await run("desktop", async (provider, signal) => {
+        if (!provider.desktop) throw new Error("Desktop unavailable");
+        await wakeCloudMachine(provider, id, signal);
+        url = await provider.desktop(id, signal);
+      });
+      return url;
+    },
+    // Best effort and outside the one-operation guard: it is cleanup, and must not fail a user's task.
+    async stopDesktop(id: string) {
+      try {
+        const provider = await platform.provider();
+        await provider?.stopDesktop?.(id, AbortSignal.timeout(30_000));
+      } catch {}
+    },
     preview: (id: string, port: number) =>
       run("preview", async (provider, signal) => {
         checkPort(port);

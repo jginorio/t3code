@@ -318,6 +318,9 @@ export function createDaytonaProvider(
       url.searchParams.set("resize", "scale");
       return url.toString();
     },
+    async stopDesktop(id, signal) {
+      await send("POST", `${toolbox}/${sandboxId(id)}/computeruse/stop`, signal);
+    },
     async sshAccess(id, signal) {
       const response = await send("POST", `${sandboxes}/${sandboxId(id)}/ssh-access`, signal);
       return (await read(response, SshAccess)).token;

@@ -4,6 +4,7 @@ import {
   cloudDraftTags,
   cloudSendBlock,
   cloudSandboxName,
+  desktopSurfaceAvailable,
   parseCloudIdleMinutes,
   parseCloudPort,
 } from "./cloudThreads.logic";
@@ -57,5 +58,47 @@ describe("cloud thread sandboxes", () => {
     expect(cloudSendBlock({ ...base, keyChecked: false, keyConfigured: false })).toBe("checking");
     expect(cloudSendBlock({ ...base, provisioning: true })).toBe("provisioning");
     expect(cloudSendBlock({ ...base, cloudSelected: false, keyConfigured: false })).toBeNull();
+  });
+});
+
+describe("desktop surface availability", () => {
+  const capabilities = { fake: { desktop: true }, plain: { desktop: false } };
+  const bridgeAvailable = true;
+
+  it("is off for a local thread", () => {
+    expect(desktopSurfaceAvailable({ bridgeAvailable, cloudMachine: null, capabilities })).toBe(
+      false,
+    );
+  });
+
+  it("is on for a cloud thread whose provider offers a desktop", () => {
+    expect(
+      desktopSurfaceAvailable({
+        bridgeAvailable,
+        cloudMachine: { provider: "fake" },
+        capabilities,
+      }),
+    ).toBe(true);
+  });
+
+  it("is off when the provider has no desktop, is unknown, or the app cannot reach clouds", () => {
+    for (const provider of ["plain", "unknown"]) {
+      expect(
+        desktopSurfaceAvailable({ bridgeAvailable, cloudMachine: { provider }, capabilities }),
+      ).toBe(false);
+    }
+    expect(
+      desktopSurfaceAvailable({
+        bridgeAvailable: false,
+        cloudMachine: { provider: "fake" },
+        capabilities,
+      }),
+    ).toBe(false);
+  });
+
+  it("offers Daytona's desktop by default", () => {
+    expect(
+      desktopSurfaceAvailable({ bridgeAvailable, cloudMachine: { provider: "daytona" } }),
+    ).toBe(true);
   });
 });

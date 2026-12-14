@@ -23506,5 +23506,17 @@
   "2c975f55cb518dfc": "Não vinculado a uma conversa",
   "c38440c70efebce7": ["Conversa ", ["thread"]],
   "ea7f0b994febe2b8": "Inicie um sandbox na nuvem a partir de uma nova conversa escolhendo Nuvem no compositor. Cada conversa na nuvem tem seu próprio sandbox.",
-  "9df348972f9b8c5f": "Vale para as conversas na nuvem que você iniciar a partir de agora."
+  "9df348972f9b8c5f": "Vale para as conversas na nuvem que você iniciar a partir de agora.",
+  "92bbe361ec231d92": "Uma área de trabalho só está disponível em threads na nuvem.",
+  "d53e868b79e0b399": "Disponível em threads na nuvem.",
+  "f4c8c5d9db2384ac": "Veja a área de trabalho desta máquina na nuvem.",
+  "71c8abb14cab67d7": "Área de trabalho da máquina na nuvem",
+  "53092121ca7de57b": "Somente visualização",
+  "bce53f3e09900999": "Parar área de trabalho",
+  "78f83342077374a2": "Iniciando a área de trabalho…",
+  "e8a067b8d0f6ad9d": "Esta máquina está parada.",
+  "d14ac9000d03acd3": "Despertar máquina",
+  "9a195a194a2fd050": "A área de trabalho está parada.",
+  "49c87578feb5c8e5": "Iniciar área de trabalho",
+  "837ab6bedad6b21d": "Não foi possível abrir a área de trabalho."
 }
