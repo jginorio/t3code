@@ -20,7 +20,7 @@ function setup(initial: CloudMachine["state"] = "running", issuance = "issuance"
     destroy: async () => {
       removed = true;
     },
-    create: vi.fn(async () => machine),
+    create: vi.fn(async (_input?: Parameters<CloudMachineProvider["create"]>[0]) => machine),
     exec: vi.fn(async (_id: string, command: string) => {
       if (command.includes("t3 serve --host 0.0.0.0 --port 3773"))
         return JSON.stringify({ environmentId: "env" });
@@ -118,6 +118,28 @@ describe("device cloud operations", () => {
     );
     expect(platform.pair).toHaveBeenCalledOnce();
     expect(machines.getSnapshot()).toMatchObject({ configured: true, checked: true });
+  });
+
+  it("finds a thread's machine by its label, and opens it to its environment", async () => {
+    const { machines, provider } = setup("running", "find-then-open");
+    provider.list = async () => [
+      { id: "box", name: "Workspace", state: "running", threadId: "t-1" },
+    ];
+    expect(await machines.findForThread("t-1")).toMatchObject({ id: "box" });
+    expect(await machines.findForThread("other")).toBeNull();
+    expect(await machines.open("box")).toBe("env");
+  });
+
+  it("says when the image is built inline, because the key cannot cache one", async () => {
+    const { machines, provider } = setup("running", "inline-build");
+    provider.create.mockImplementationOnce(async (input) => {
+      input?.onInlineBuild?.();
+      return { id: "box", name: "Workspace", state: "running" };
+    });
+    const seen: boolean[] = [];
+    machines.subscribe(() => seen.push(machines.getSnapshot().inlineBuild));
+    await machines.create({ name: "Workspace", autoStopInterval: 30 });
+    expect(seen).toContain(true);
   });
 
   it("resolves to nothing when a new machine is cancelled or fails to pair", async () => {
@@ -219,7 +241,7 @@ function setupMac(issuance: string) {
     start: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     destroy: async () => {},
-    create: vi.fn(async () => machine),
+    create: vi.fn(async (_input?: Parameters<CloudMachineProvider["create"]>[0]) => machine),
     exec: vi.fn(async (_id: string, command: string) => {
       if (command.includes("t3 serve") || command.includes('"$T3_DIR/t3" serve')) {
         return JSON.stringify({ environmentId: "mac-env" });

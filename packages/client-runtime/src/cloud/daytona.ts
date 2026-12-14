@@ -207,7 +207,7 @@ export function createDaytonaProvider(
       }
     },
     async create(
-      { name, autoStopInterval, snapshot, onPreparingImage, threadId, project },
+      { name, autoStopInterval, snapshot, onPreparingImage, onInlineBuild, threadId, project },
       signal,
     ) {
       const base = {
@@ -239,6 +239,7 @@ export function createDaytonaProvider(
         const body = { ...base, snapshot: DEFAULT_SNAPSHOT };
         return machine(await readDaytonaJson(await send("POST", sandboxes, signal, body), Sandbox));
       }
+      onInlineBuild?.();
       announce();
       const body = { ...base, buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE }, ...RESOURCES };
       const created = machine(

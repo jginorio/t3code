@@ -453,7 +453,8 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
-import { useCloudDraftProvisioning } from "./chat/useCloudDraftProvisioning";
+import { useCloudDraftProvisioning, useCloudQueueDelivery } from "./chat/useCloudDraftProvisioning";
+import { CloudProvisionStatus } from "./cloud/CloudProvisionStatus";
 import { useCloudDesktopAvailable } from "~/state/cloudThreads";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
@@ -1635,6 +1636,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProject: activeProject ?? null,
     activeProjectIsScratch,
     environmentId,
+    routeThreadKey,
   });
   const systemBannerItems = useSystemComposerBanners({
     activeEnvironment,
@@ -1903,8 +1905,13 @@ export default function ChatView(props: ChatViewProps) {
           { ...codexFeedbackMessage(submission, "assistant", messages), runId: null },
         ],
   );
+  // Messages waiting for the cloud sandbox read as sent; they go out once it is ready.
+  const timelineOptimisticMessages =
+    cloudDraft.pendingMessages.length === 0
+      ? optimisticUserMessages
+      : [...optimisticUserMessages, ...cloudDraft.pendingMessages];
   const timelineEntriesInput = {
-    optimisticMessages: optimisticUserMessages,
+    optimisticMessages: timelineOptimisticMessages,
     anchoredMessages: anchoredTimelineMessages,
     attachmentUrlById: timelineAttachmentUrlById,
     ...(serverProjection === null
@@ -1930,7 +1937,7 @@ export default function ChatView(props: ChatViewProps) {
     ...timelineEntriesInput,
     visibleTurnItems: serverTimelineRows,
   });
-  const draftTimelineEntries = optimisticUserMessages.map(
+  const draftTimelineEntries = timelineOptimisticMessages.map(
     (message) =>
       ({
         id: message.id,
@@ -3501,8 +3508,8 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
-    prepareCloudSend: cloudDraft.prepareSend,
+  const { onSend, captureDetachedSend, sendQueuedCloudMessage } = useComposerSend({
+    cloudQueue: cloudDraft.queue,
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3581,6 +3588,11 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+  });
+  useCloudQueueDelivery({
+    queueKey: cloudDraft.queue.key,
+    environmentId,
+    send: sendQueuedCloudMessage,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4104,6 +4116,7 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+            <CloudProvisionStatus queueKey={cloudDraft.queue.key} draftId={draftId} />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}

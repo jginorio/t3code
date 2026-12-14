@@ -15,7 +15,7 @@ function setup(
     refresh: vi.fn(async () => {}),
     refreshReservations: vi.fn(async () => {}),
     saveKey: vi.fn(async () => {}),
-    open: vi.fn(async () => {}),
+    open: vi.fn(async () => undefined),
     desktop: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     preview: vi.fn(async () => {}),
@@ -32,6 +32,7 @@ function setup(
       <CloudMachinesSettingsView
         snapshot={{
           configured,
+          inlineBuild: false,
           checked: true,
           phase: "idle",
           forwards: {},

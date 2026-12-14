@@ -65,7 +65,6 @@ export function usableMacReservation(
 /** Why a draft set to Cloud cannot send yet; null when it can, or when it runs locally. */
 export function cloudSendBlock(input: {
   readonly cloudSelected: boolean;
-  readonly provisioning: boolean;
   readonly keyChecked: boolean;
   readonly keyConfigured: boolean;
   /** A macOS draft also needs a reserved Mac; Linux needs nothing more than the key. */
@@ -74,9 +73,8 @@ export function cloudSendBlock(input: {
     readonly accountSupported: boolean;
     readonly hasReservation: boolean;
   };
-}): "provisioning" | "missing-key" | "checking" | "mac-unavailable" | "no-mac" | null {
+}): "missing-key" | "checking" | "mac-unavailable" | "no-mac" | null {
   if (!input.cloudSelected) return null;
-  if (input.provisioning) return "provisioning";
   if (!input.keyChecked) return "checking";
   if (!input.keyConfigured) return "missing-key";
   const { mac } = input;

@@ -79,6 +79,8 @@ export interface CloudMachineProvider {
       project?: string;
       // Called when the machine has to wait for its image to be built.
       onPreparingImage?: () => void;
+      // Called when the key may not cache an image, so this machine builds its own inline.
+      onInlineBuild?: () => void;
     },
     signal: AbortSignal,
   ): Promise<CloudMachine>;

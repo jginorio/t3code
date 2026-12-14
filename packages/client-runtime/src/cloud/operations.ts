@@ -47,6 +47,8 @@ interface Snapshot {
   readonly reservations: readonly MacReservation[] | null;
   // False when the account cannot use macOS sandboxes, so the picker says so instead of failing.
   readonly macAvailable: boolean;
+  // True once a machine had to build its own image because the key cannot cache one.
+  readonly inlineBuild: boolean;
   readonly phase: Phase;
   readonly forwards: Readonly<Record<string, number>>;
 }
@@ -201,6 +203,7 @@ export function createCloudMachines(platform: Platform) {
     machines: [],
     reservations: null,
     macAvailable: true,
+    inlineBuild: false,
     phase: "idle",
     forwards: {},
   };
@@ -263,11 +266,15 @@ export function createCloudMachines(platform: Platform) {
     delete forwards[id];
     publish({ forwards });
   };
-  const open = (id: string) =>
-    run("starting", async (provider, signal, phase) => {
-      await connect(provider, id, platform, signal, phase);
+  // Resolves to the machine's environment once it is paired, or nothing if it was not.
+  const open = async (id: string) => {
+    let environmentId: string | undefined;
+    await run("starting", async (provider, signal, phase) => {
+      environmentId = await connect(provider, id, platform, signal, phase);
       if (snapshot.machines.length) await reload(provider, signal);
     });
+    return environmentId;
+  };
   return {
     getSnapshot: () => snapshot,
     subscribe(notify: () => void) {
@@ -280,6 +287,16 @@ export function createCloudMachines(platform: Platform) {
     refresh: () => run("loading", reload),
     saveKey: (key: string | null) => run("loading", reload, key),
     open,
+    // The machine started for a thread, found by the label it was created with. Null when there is
+    // none, and nothing when Daytona could not be asked.
+    async findForThread(threadId: string) {
+      let found: CloudMachine | null | undefined;
+      await run("loading", async (provider, signal) => {
+        await reload(provider, signal);
+        found = snapshot.machines.find((machine) => machine.threadId === threadId) ?? null;
+      });
+      return found;
+    },
     // The first machine may wait on an image build, which takes far longer than other operations.
     // Resolves to the new machine's environment once it is paired, or nothing if it was not.
     async create(input: {
@@ -294,8 +311,13 @@ export function createCloudMachines(platform: Platform) {
       await run(
         "creating",
         async (provider, signal, phase) => {
+          publish({ inlineBuild: false });
           const machine = await provider.create(
-            { ...input, onPreparingImage: () => phase("preparing") },
+            {
+              ...input,
+              onPreparingImage: () => phase("preparing"),
+              onInlineBuild: () => publish({ inlineBuild: true }),
+            },
             signal,
           );
           publish({ machines: [...snapshot.machines, machine] });

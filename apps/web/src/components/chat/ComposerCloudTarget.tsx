@@ -1,3 +1,4 @@
+import { useCloudThread } from "~/connection/cloudThreadProvision";
 import { useAtom } from "@effect/atom-react";
 import type { CloudOs } from "@t3tools/client-runtime/cloud";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -184,6 +185,9 @@ export function ComposerCloudTarget(props: {
   const boundOs = useCloudMachineOs(props.environmentId);
   const [target, setTarget] = useAtom(draftRunTargetAtom(props.draftId ?? ""));
   const [os, setOs] = useAtom(draftCloudOsAtom(props.draftId ?? ""));
+  // The sandbox a thread's messages wait for is already being made, so it can't be changed.
+  const queued = useCloudThread(props.draftId);
+  const locked = props.disabled || queued.messages.length > 0;
   if (!available || props.routeKind !== "draft" || props.draftId === null) return null;
   if (boundMachineId !== null) {
     return <ComposerCloudBoundIndicator size={props.size} os={boundOs} />;
@@ -192,7 +196,7 @@ export function ComposerCloudTarget(props: {
     <>
       <ComposerCloudTargetView
         target={target}
-        disabled={props.disabled}
+        disabled={locked}
         hidden={props.hidden}
         size={props.size}
         onTargetChange={setTarget}
@@ -200,7 +204,7 @@ export function ComposerCloudTarget(props: {
       {target === "cloud" ? (
         <ComposerMachinePickerView
           os={os}
-          disabled={props.disabled}
+          disabled={locked}
           hidden={props.hidden}
           size={props.size}
           onOsChange={setOs}

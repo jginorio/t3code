@@ -51,14 +51,12 @@ describe("cloud thread sandboxes", () => {
   it("blocks a Cloud send until the key is known to be saved, and never blocks Local", () => {
     const base = {
       cloudSelected: true,
-      provisioning: false,
       keyChecked: true,
       keyConfigured: true,
     };
     expect(cloudSendBlock(base)).toBeNull();
     expect(cloudSendBlock({ ...base, keyConfigured: false })).toBe("missing-key");
     expect(cloudSendBlock({ ...base, keyChecked: false, keyConfigured: false })).toBe("checking");
-    expect(cloudSendBlock({ ...base, provisioning: true })).toBe("provisioning");
     expect(cloudSendBlock({ ...base, cloudSelected: false, keyConfigured: false })).toBeNull();
   });
 });
@@ -66,7 +64,6 @@ describe("cloud thread sandboxes", () => {
 describe("macOS cloud drafts", () => {
   const base = {
     cloudSelected: true,
-    provisioning: false,
     keyChecked: true,
     keyConfigured: true,
   };

@@ -1,4 +1,5 @@
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useEffect } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -6,15 +7,26 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { CloudIcon, CloudOffIcon, ServerOffIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 
 import { m } from "~/i18n/messages";
+import type { QueuedMessage } from "@t3tools/client-runtime/cloud";
+import type { ChatMessage } from "../../types";
 import { cloudMachines } from "../../connection/cloudMachines";
+import {
+  cloudQueueKeyFor,
+  cloudThreads,
+  drainCloudQueue,
+  registerCloudQueueSender,
+  useCloudThread,
+  type CloudQueuePayload,
+  type CloudQueueSender,
+} from "../../connection/cloudThreadProvision";
 import {
   cloudDraftTags,
   cloudSendBlock,
@@ -32,7 +44,6 @@ import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   draftCloudOsAtom,
-  draftCloudStateAtom,
   draftRunTargetAtom,
   readCloudIdleMinutes,
   useCloudKeyCheck,
@@ -42,9 +53,7 @@ import {
 } from "../../state/cloudThreads";
 import { openReserveMacDialog } from "../../state/reserveMac";
 import { environmentPresentations } from "../../state/presentation";
-import { cloudPhaseLabels } from "../cloud/cloudLabels";
 import { Button } from "../ui/button";
-import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { carryFanoutSelections } from "./useDraftEnvironmentRouting";
@@ -63,12 +72,91 @@ async function waitForEnvironmentConnected(environmentId: EnvironmentId, signal:
   }
 }
 
+// Drafts being moved onto their sandbox, so a re-render never starts a second move.
+const movingDrafts = new Set<string>();
+
+async function moveDraftToSandbox(input: {
+  readonly draftId: DraftId;
+  readonly draftThread: DraftSessionState;
+  readonly queueKey: string;
+  readonly sandboxEnvironmentId: EnvironmentId;
+  readonly activeProjectIsScratch: boolean;
+  readonly projectGroupingSettings: ReturnType<typeof selectProjectGroupingSettings>;
+  readonly openScratchProject: ReturnType<typeof useScratchProject>["openScratchProject"];
+  readonly setDraftThreadContext: ReturnType<
+    typeof useComposerDraftStore.getState
+  >["setDraftThreadContext"];
+  readonly setLogicalProjectDraftThreadId: ReturnType<
+    typeof useComposerDraftStore.getState
+  >["setLogicalProjectDraftThreadId"];
+}) {
+  const {
+    draftId,
+    draftThread,
+    queueKey,
+    sandboxEnvironmentId,
+    activeProjectIsScratch,
+    projectGroupingSettings,
+    openScratchProject,
+    setDraftThreadContext,
+    setLogicalProjectDraftThreadId,
+  } = input;
+  if (movingDrafts.has(draftId)) return;
+  movingDrafts.add(draftId);
+  const failureTitle = m(msg("Could not start the cloud sandbox"));
+  try {
+    await waitForEnvironmentConnected(
+      sandboxEnvironmentId,
+      AbortSignal.timeout(PAIRED_ENVIRONMENT_TIMEOUT_MS),
+    );
+    const project = await openScratchProject(sandboxEnvironmentId, failureTitle);
+    if (!project) throw new Error("No project on the sandbox.");
+    const projectRef = scopeProjectRef(project.environmentId, project.id);
+    const context = {
+      environmentSelection: "manual" as const,
+      loadBalancedEnvironmentId: null,
+      envMode: "local" as const,
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+    };
+    carryFanoutSelections(draftThread, sandboxEnvironmentId);
+    // The send that follows reads the sandbox's environment and project from the next render.
+    flushSync(() => {
+      if (activeProjectIsScratch) {
+        setLogicalProjectDraftThreadId(
+          deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
+          projectRef,
+          draftId,
+          context,
+        );
+      } else {
+        setDraftThreadContext(draftId, { projectRef, ...context });
+      }
+      appAtomRegistry.set(draftRunTargetAtom(draftId), "local");
+    });
+    seedDraftModelSelection(draftId, projectRef);
+  } catch {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: failureTitle,
+        description: m(msg("The sandbox did not connect in time. Try sending again.")),
+      }),
+    );
+    // The sandbox stays; a retry finds it again by its thread and pairs it.
+    cloudThreads.fail(queueKey);
+  } finally {
+    movingDrafts.delete(draftId);
+  }
+}
+
 const WAKING_PHASES = new Set(["starting", "connecting", "pairing"]);
 
 /**
- * A draft set to run in the cloud starts its own Daytona sandbox on first send, then moves to the
- * environment the sandbox pairs as. `prepareSend` is the step the send waits on: null when the
- * draft runs where it is, otherwise a promise of whether the send can go ahead.
+ * A draft set to run in the cloud keeps what is sent in a queue and starts its own Daytona
+ * sandbox in the background, so the thread is usable at once. When the sandbox is paired the draft
+ * moves to its environment and the queue is sent there (see `useCloudQueueDelivery`).
  */
 export function useCloudDraftProvisioning(input: {
   readonly draftId: DraftId | null;
@@ -77,16 +165,22 @@ export function useCloudDraftProvisioning(input: {
   readonly activeProjectIsScratch: boolean;
   /** The environment the thread on screen runs on. */
   readonly environmentId: EnvironmentId;
+  readonly routeThreadKey: string;
 }) {
-  const { draftId, draftThread, activeProject, activeProjectIsScratch, environmentId } = input;
+  const {
+    draftId,
+    draftThread,
+    activeProject,
+    activeProjectIsScratch,
+    environmentId,
+    routeThreadKey,
+  } = input;
   const gt = useGT();
-  const messages = useMessages();
   const navigate = useNavigate();
   const available = useCloudMachinesAvailable();
   const draftKey = draftId ?? "";
   const target = useAtomValue(draftRunTargetAtom(draftKey));
   const os = useAtomValue(draftCloudOsAtom(draftKey));
-  const draftState = useAtomValue(draftCloudStateAtom(draftKey));
   const boundMachineId = useCloudMachineId(environmentId);
   const cloudSelected =
     available &&
@@ -109,9 +203,10 @@ export function useCloudDraftProvisioning(input: {
     (store) => store.setLogicalProjectDraftThreadId,
   );
 
+  const queueKey = cloudQueueKeyFor(draftId, routeThreadKey);
+  const thread = useCloudThread(queueKey);
   const block = cloudSendBlock({
     cloudSelected,
-    provisioning: draftState.provisioning,
     keyChecked: snapshot.checked,
     keyConfigured: snapshot.configured,
     ...(macSelected
@@ -125,151 +220,103 @@ export function useCloudDraftProvisioning(input: {
       : {}),
   });
   const sendBlockReason =
-    block === "provisioning"
-      ? gt`Creating cloud sandbox`
-      : block === "missing-key"
-        ? gt`Add your Daytona API key to use Cloud`
-        : block === "checking"
-          ? gt`Checking cloud setup`
-          : block === "no-mac"
-            ? gt`No Mac reserved`
-            : block === "mac-unavailable"
-              ? gt`macOS sandboxes are not available on this Daytona account`
-              : null;
+    block === "missing-key"
+      ? gt`Add your Daytona API key to use Cloud`
+      : block === "checking"
+        ? gt`Checking cloud setup`
+        : block === "no-mac"
+          ? gt`No Mac reserved`
+          : block === "mac-unavailable"
+            ? gt`macOS sandboxes are not available on this Daytona account`
+            : null;
 
-  const provision = async () => {
-    if (draftId === null || draftThread === null) return false;
-    const stateAtom = draftCloudStateAtom(draftId);
-    const kept = appAtomRegistry.get(stateAtom);
-    if (kept.provisioning) return false;
-    const busy = cloudMachines.getSnapshot().phase;
-    if (kept.environmentId === null && busy !== "idle" && busy !== "failed") {
-      toastManager.add({
-        type: "info",
-        title: m(msg("Another cloud task is running")),
-        description: m(msg("Try again once it finishes.")),
-      });
-      return false;
+  const readyEnvironmentId = thread.status.kind === "ready" ? thread.status.environmentId : null;
+
+  // Moves the draft onto the sandbox's environment, so the queued messages are sent there.
+  const moveToSandbox = useStableCallback((sandboxEnvironmentId: EnvironmentId) => {
+    if (draftId === null || draftThread === null || queueKey === null) return Promise.resolve();
+    return moveDraftToSandbox({
+      draftId,
+      draftThread,
+      queueKey,
+      sandboxEnvironmentId,
+      activeProjectIsScratch,
+      projectGroupingSettings,
+      openScratchProject,
+      setDraftThreadContext,
+      setLogicalProjectDraftThreadId,
+    });
+  });
+  const movedToSandbox =
+    draftThread !== null && readyEnvironmentId !== null
+      ? draftThread.environmentId === readyEnvironmentId
+      : true;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the draft onto the sandbox once Daytona has paired it, an external system
+  useEffect(() => {
+    if (readyEnvironmentId !== null && !movedToSandbox && !draftThread?.promotedTo) {
+      void moveToSandbox(EnvironmentId.make(readyEnvironmentId));
     }
-    // A Mac is only ever started on a reservation that already exists; nothing here buys one.
-    const wantsMac = appAtomRegistry.get(draftCloudOsAtom(draftId)) === "macos";
-    const macTarget = wantsMac
-      ? usableMacReservation(cloudMachines.getSnapshot().reservations, Date.now())
-      : null;
-    if (wantsMac && macTarget === null && kept.environmentId === null) return false;
-    appAtomRegistry.set(stateAtom, { provisioning: true, environmentId: kept.environmentId });
-    const failureTitle = m(msg("Could not start the cloud sandbox"));
-    const attempt = async () => {
-      let sandboxEnvironmentId = kept.environmentId;
-      try {
-        if (sandboxEnvironmentId === null) {
-          const created = await cloudMachines.create({
-            ...cloudDraftTags({
-              threadId: draftThread.threadId,
-              projectTitle: activeProject?.title,
-              projectIsScratch: activeProjectIsScratch,
-            }),
-            autoStopInterval: readCloudIdleMinutes(),
-            ...(macTarget
-              ? {
-                  os: "macos" as const,
-                  reservation: { id: macTarget.id, region: macTarget.region },
-                }
-              : {}),
-          });
-          if (created === undefined) {
-            // A cancel is the user's own choice; only a failure needs saying.
-            if (cloudMachines.getSnapshot().phase === "failed") {
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: failureTitle,
-                  description: m(msg("Daytona request failed. Check your API key and try again.")),
-                }),
-              );
-            }
-            return false;
-          }
-          sandboxEnvironmentId = EnvironmentId.make(created);
-          appAtomRegistry.set(stateAtom, {
-            provisioning: true,
-            environmentId: sandboxEnvironmentId,
-          });
-        }
-        await waitForEnvironmentConnected(
-          sandboxEnvironmentId,
-          AbortSignal.timeout(PAIRED_ENVIRONMENT_TIMEOUT_MS),
-        );
-        const project = await openScratchProject(sandboxEnvironmentId, failureTitle);
-        if (!project) return false;
-        const projectRef = scopeProjectRef(project.environmentId, project.id);
-        const context = {
-          environmentSelection: "manual" as const,
-          loadBalancedEnvironmentId: null,
-          envMode: "local" as const,
-          branch: null,
-          worktreePath: null,
-          startFromOrigin: false,
-        };
-        carryFanoutSelections(draftThread, sandboxEnvironmentId);
-        // The send that follows reads the sandbox's environment and project from the next render.
-        flushSync(() => {
-          if (activeProjectIsScratch) {
-            setLogicalProjectDraftThreadId(
-              deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
-              projectRef,
-              draftId,
-              context,
-            );
-          } else {
-            setDraftThreadContext(draftId, { projectRef, ...context });
-          }
-          appAtomRegistry.set(draftRunTargetAtom(draftId), "local");
-          appAtomRegistry.set(stateAtom, { provisioning: false, environmentId: null });
-        });
-        seedDraftModelSelection(draftId, projectRef);
-        return true;
-      } catch {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: failureTitle,
-            description: m(msg("The sandbox did not connect in time. Try sending again.")),
-          }),
-        );
-        return false;
-      }
-    };
-    const sent = await attempt();
-    const latest = appAtomRegistry.get(stateAtom);
-    if (latest.provisioning) appAtomRegistry.set(stateAtom, { ...latest, provisioning: false });
-    return sent;
-  };
-  // The target is read live: once the draft has moved, a send must not start a second sandbox.
-  const prepareSend = useStableCallback(() =>
-    cloudSelected && appAtomRegistry.get(draftRunTargetAtom(draftKey)) === "cloud"
-      ? provision()
-      : null,
+  }, [readyEnvironmentId, movedToSandbox, draftThread?.promotedTo, moveToSandbox]);
+  // A restart leaves the queue and the sandbox; the thread picks them up when it is opened.
+  const resumable = thread.restored && thread.status.kind === "idle";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes the sandbox a previous run of the app started, an external system
+  useEffect(() => {
+    if (resumable && queueKey !== null) cloudThreads.resume(queueKey);
+  }, [resumable, queueKey]);
+
+  /** Whether a send goes to the queue: a cloud draft, or a thread whose queue is not empty yet. */
+  const queueAccepts = useStableCallback(
+    () =>
+      queueKey !== null &&
+      ((cloudSelected && appAtomRegistry.get(draftRunTargetAtom(draftKey)) === "cloud") ||
+        cloudThreads.getSnapshot(queueKey).messages.length > 0),
+  );
+  /** Queues a message and starts the sandbox if it is not on the way. Nothing is bought here. */
+  const queueMessage = useStableCallback(
+    (message: {
+      readonly id: string;
+      readonly prompt: string;
+      readonly createdAt: string;
+      readonly payload: CloudQueuePayload;
+    }) => {
+      if (queueKey === null) return false;
+      const { payload, ...entry } = message;
+      const known = cloudThreads.getSnapshot(queueKey).messages.length > 0;
+      // A Mac is only ever started on a reservation that already exists; nothing here buys one.
+      const wantsMac =
+        draftId !== null && appAtomRegistry.get(draftCloudOsAtom(draftId)) === "macos";
+      const macTarget = wantsMac
+        ? usableMacReservation(cloudMachines.getSnapshot().reservations, Date.now())
+        : null;
+      if (wantsMac && macTarget === null && !known) return false;
+      cloudThreads.enqueue(
+        queueKey,
+        known || draftThread === null
+          ? null
+          : {
+              ...cloudDraftTags({
+                threadId: draftThread.threadId,
+                projectTitle: activeProject?.title,
+                projectIsScratch: activeProjectIsScratch,
+              }),
+              autoStopInterval: readCloudIdleMinutes(),
+              ...(macTarget
+                ? {
+                    os: "macos" as const,
+                    reservation: { id: macTarget.id, region: macTarget.region },
+                  }
+                : {}),
+            },
+        entry,
+        payload,
+      );
+      return true;
+    },
   );
 
-  const waking =
-    boundMachineId !== null && !draftState.provisioning && WAKING_PHASES.has(snapshot.phase);
+  const waking = boundMachineId !== null && WAKING_PHASES.has(snapshot.phase);
   const bannerItems: ComposerBannerStackItem[] = [];
-  if (draftState.provisioning && snapshot.phase !== "idle" && snapshot.phase !== "failed") {
-    bannerItems.push({
-      id: "cloud-provisioning",
-      variant: "default",
-      group: "environment",
-      icon: <Spinner size="sm" />,
-      title: messages(cloudPhaseLabels[snapshot.phase]),
-      description: gt`Starting a Daytona sandbox for this thread.`,
-      actions: (
-        <Button size="xs" variant="ghost" onClick={() => cloudMachines.cancel()}>
-          {gt`Cancel`}
-        </Button>
-      ),
-    });
-  } else if (macSelected && block === "no-mac") {
+  if (macSelected && block === "no-mac") {
     bannerItems.push({
       id: "cloud-no-mac",
       variant: "warning",
@@ -317,5 +364,64 @@ export function useCloudDraftProvisioning(input: {
     });
   }
 
-  return { sendBlockReason, prepareSend, bannerItems };
+  // What is waiting for the sandbox, shown in the thread as already sent.
+  const pendingMessages = thread.messages.map(
+    (queued): ChatMessage =>
+      queued.payload?.message ?? {
+        id: MessageId.make(queued.id),
+        role: "user",
+        text: queued.prompt,
+        runId: null,
+        createdAt: queued.createdAt,
+        updatedAt: queued.createdAt,
+        streaming: false,
+      },
+  );
+  return {
+    sendBlockReason,
+    bannerItems,
+    queue: { key: queueKey, accepts: queueAccepts, enqueue: queueMessage },
+    pendingMessages,
+  };
+}
+
+const DELIVERY_ATTEMPTS = 40;
+
+/**
+ * Sends what a thread queued while its sandbox started, once the thread is on that sandbox. The
+ * queue itself decides what goes out and when; this view only lends it the means to send.
+ */
+export function useCloudQueueDelivery(input: {
+  readonly queueKey: string | null;
+  readonly environmentId: EnvironmentId;
+  readonly send: CloudQueueSender;
+}) {
+  const { queueKey, environmentId } = input;
+  const thread = useCloudThread(queueKey);
+  const sandboxEnvironmentId = thread.status.kind === "ready" ? thread.status.environmentId : null;
+  // The view shows the thread on its sandbox, which is where the messages have to be sent from.
+  const attached = sandboxEnvironmentId !== null && environmentId === sandboxEnvironmentId;
+  const waiting = thread.messages.length > 0;
+  const send = useStableCallback((message: QueuedMessage<CloudQueuePayload>, take: () => void) =>
+    attached ? input.send(message, take) : Promise.resolve(false),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this view as the one that sends the queue, an external store
+  useEffect(
+    () => (queueKey === null ? undefined : registerCloudQueueSender(queueKey, send)),
+    [queueKey, send],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the queued messages through the Daytona-paired thread, an external system
+  useEffect(() => {
+    if (queueKey === null || !attached || !waiting) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (let attempt = 0; attempt < DELIVERY_ATTEMPTS && !controller.signal.aborted; attempt++) {
+        if ((await drainCloudQueue(queueKey)) !== "blocked") return;
+        await Effect.runPromise(Effect.sleep("1 second"), { signal: controller.signal }).catch(
+          () => undefined,
+        );
+      }
+    })();
+    return () => controller.abort();
+  }, [queueKey, attached, waiting]);
 }

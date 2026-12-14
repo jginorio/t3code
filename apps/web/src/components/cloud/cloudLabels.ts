@@ -34,4 +34,14 @@ export const cloudPhaseLabels = {
   forward: msg("Forwarding port…"),
 };
 
+// The steps of starting a thread's sandbox, in the order its status row shows them.
+export const cloudProvisionPhaseLabels = {
+  checking: msg("Checking for this thread's sandbox…"),
+  preparing: msg("Preparing environment image…"),
+  creating: msg("Creating sandbox…"),
+  starting: msg("Starting sandbox…"),
+  connecting: msg("Starting T3…"),
+  pairing: msg("Pairing…"),
+};
+
 export type CloudBusyPhase = keyof typeof cloudPhaseLabels;

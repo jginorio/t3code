@@ -29,15 +29,6 @@ export const draftCloudOsAtom = Atom.family((_draftId: string) =>
   Atom.make<CloudOs>("linux").pipe(Atom.keepAlive),
 );
 
-// Set while a draft is waiting on its sandbox, and kept if the draft could not move there, so a
-// retry reuses the sandbox instead of paying for a second one.
-export const draftCloudStateAtom = Atom.family((_draftId: string) =>
-  Atom.make<{
-    readonly provisioning: boolean;
-    readonly environmentId: EnvironmentId | null;
-  }>({ provisioning: false, environmentId: null }).pipe(Atom.keepAlive),
-);
-
 const IdleMinutes = Schema.Int;
 const CLOUD_IDLE_MINUTES_KEY = "t3code:cloud-idle-minutes";
 
