@@ -114,6 +114,7 @@ async function connect(
   phase("starting");
   await wakeCloudMachine(provider, id, signal);
   phase("connecting");
+  await provider.syncCredentials?.(id, signal);
   const environmentId = readEnvironmentId(await provider.exec(id, SERVE_SCRIPT, signal));
   signal.throwIfAborted();
   const host = await provider.getConnection(id, SERVER_PORT, signal);

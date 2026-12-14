@@ -73,12 +73,56 @@ printf '%s\\n' "$T3_VERSION" > "$MARKER"
 chmod a-w /opt/t3 /opt/t3-tools || true
 `;
 
-/** Starts the server if it is not already answering. No credentials belong in this script. */
+/**
+ * Starts the server, or restarts it when the provider env file changed.
+ * The file is sourced in this shell, so the background `t3` inherits the keys.
+ * A command-level env does not: the sandbox drops it when the shell exits.
+ * The script text has no credentials.
+ */
 export const SERVE_SCRIPT = `set -eu
+ENV_FILE="$HOME/.config/t3/provider.env"
+STAMP="$HOME/.config/t3/provider.env.applied"
+PID_FILE="$HOME/.config/t3/t3.pid"
 ready() { curl -fsS --max-time 2 http://127.0.0.1:3773/.well-known/t3/environment 2>/dev/null; }
+stop_server() {
+  if [ -f "$PID_FILE" ]; then
+    kill "$(cat "$PID_FILE")" 2>/dev/null || true
+    rm -f "$PID_FILE"
+  fi
+  for proc in /proc/[0-9]*; do
+    cmd=$(tr '\\0' ' ' < "$proc/cmdline" 2>/dev/null || true)
+    case "$cmd" in
+      *"t3 serve --host 0.0.0.0 --port 3773"*)
+        case "$cmd" in
+          bash*|*/bash*) ;;
+          *) kill "\${proc##*/}" 2>/dev/null || true ;;
+        esac
+        ;;
+    esac
+  done
+}
+restart=0
+if [ -f "$ENV_FILE" ] && ! cmp -s "$ENV_FILE" "$STAMP"; then
+  restart=1
+fi
+if [ "$restart" = 1 ]; then
+  stop_server
+  for _ in $(seq 1 15); do
+    if ! ready >/dev/null; then break; fi
+    sleep 1
+  done
+fi
 if ! ready; then
+  set -a
+  if [ -f "$ENV_FILE" ]; then
+    . "$ENV_FILE"
+  fi
+  set +a
+  mkdir -p "$HOME/.config/t3"
   GIT_SSH_COMMAND="ssh -o ConnectTimeout=5 -o BatchMode=yes" T3CODE_ENVIRONMENT_MACHINE_KIND=cloud nohup t3 serve --host 0.0.0.0 --port 3773 </dev/null >/dev/null 2>&1 &
-  for i in $(seq 1 30); do
+  echo $! > "$PID_FILE"
+  if [ -f "$ENV_FILE" ]; then cp "$ENV_FILE" "$STAMP"; fi
+  for _ in $(seq 1 30); do
     sleep 1
     if ready; then exit 0; fi
   done

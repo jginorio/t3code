@@ -100,7 +100,7 @@ import {
   type AssistantCitation,
   type ResponseContextRecord,
   type ChatFileAttachment,
-  type EnvironmentId,
+  EnvironmentId,
   type MessageId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -308,7 +308,8 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { wakeCloudEnvironment } from "~/connection/cloudMachines";
-import { useCloudMachineId } from "../state/cloudThreads";
+import { cloudQueueKeyFor, useCloudThread } from "~/connection/cloudThreadProvision";
+import { draftRunTargetAtom, useCloudMachineId } from "../state/cloudThreads";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -1556,8 +1557,17 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
-    ?.environmentId;
+  const cloudQueue = useCloudThread(cloudQueueKeyFor(draftId, routeThreadKey));
+  const cloudRunTarget = useAtomValue(draftRunTargetAtom(draftId ?? ""));
+  const cloudSandboxEnvironmentId =
+    cloudRunTarget === "cloud" && cloudQueue.status.kind === "ready"
+      ? EnvironmentId.make(cloudQueue.status.environmentId)
+      : null;
+  // A Cloud draft still lives on the local environment until the sandbox is paired.
+  // Its models have to come from that sandbox, which has the saved provider keys.
+  const providerEnvironmentId =
+    cloudSandboxEnvironmentId ??
+    (activeThread ? activeEnvironment?.environmentId : primaryEnvironment?.environmentId);
   const gitCwd = activeProject
     ? projectScriptCwd({
         project: { cwd: activeProject.workspaceRoot },

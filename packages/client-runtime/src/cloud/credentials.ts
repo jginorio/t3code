@@ -51,6 +51,32 @@ export function providerCommandEnv(secrets: CloudProviderSecrets): Record<string
   return env;
 }
 
+function quoteShell(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** Shell assignments the sandbox server sources before `t3 serve`. Values stay out of argv. */
+export function formatProviderEnv(env: Record<string, string>): string {
+  return Object.entries(env)
+    .map(([key, value]) => `${key}=${quoteShell(value)}`)
+    .join("\n");
+}
+
+/** Reads the file `formatProviderEnv` writes. This is the environment `t3 serve` inherits. */
+export function parseProviderEnv(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const split = line.indexOf("=");
+    if (split <= 0) continue;
+    const key = line.slice(0, split);
+    const raw = line.slice(split + 1);
+    if (!(raw.startsWith("'") && raw.endsWith("'"))) continue;
+    env[key] = raw.slice(1, -1).replaceAll("'\\''", "'");
+  }
+  return env;
+}
+
 export function secretValues(secrets: CloudProviderSecrets, account?: VercelAccount): string[] {
   return [
     account?.accessToken,

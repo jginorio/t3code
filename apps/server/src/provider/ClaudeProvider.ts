@@ -211,19 +211,30 @@ function apiProviderAuthMetadata(
   return apiProvider === "bedrock" ? { type: "bedrock", label: "Amazon Bedrock" } : undefined;
 }
 
+function environmentHasClaudeApiCredential(environment: NodeJS.ProcessEnv | undefined): boolean {
+  return Boolean(
+    environment?.ANTHROPIC_API_KEY?.trim() || environment?.ANTHROPIC_AUTH_TOKEN?.trim(),
+  );
+}
+
 /** Probe completion only proves Claude started. Only tokenSource: "none" disproves auth. */
 function claudeAuthStatus(
   capabilities: Pick<
     ClaudeCapabilitiesProbe,
     "email" | "subscriptionType" | "tokenSource" | "apiKeySource" | "apiProvider"
   >,
+  environment?: NodeJS.ProcessEnv,
 ): "authenticated" | "unauthenticated" {
   if (capabilities.apiProvider !== undefined && capabilities.apiProvider !== "firstParty") {
     return "authenticated";
   }
   if (capabilities.tokenSource !== "none") return "authenticated";
-  // API keys can authenticate with tokenSource: none; also check key and account fields.
-  return hasApiKey(capabilities.apiKeySource) || capabilities.email || capabilities.subscriptionType
+  // API keys can authenticate with tokenSource: none. The CLI often still reports
+  // apiKeySource "none" when the key is only in the process environment.
+  return hasApiKey(capabilities.apiKeySource) ||
+    capabilities.email ||
+    capabilities.subscriptionType ||
+    environmentHasClaudeApiCredential(environment)
     ? "authenticated"
     : "unauthenticated";
 }
@@ -928,7 +939,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     resolvedEnvironment.ANTHROPIC_BASE_URL;
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
-  if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
+  if (
+    !customApiEndpoint &&
+    claudeAuthStatus(capabilities, resolvedEnvironment) === "unauthenticated"
+  ) {
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
       .CLAUDE_CONFIG_DIR;
@@ -962,7 +976,13 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     claudeAuthMetadata({
       subscriptionType: capabilities.subscriptionType,
       authMethod: capabilities.tokenSource,
-      apiKeySource: capabilities.apiKeySource,
+      apiKeySource: hasApiKey(capabilities.apiKeySource)
+        ? capabilities.apiKeySource
+        : resolvedEnvironment.ANTHROPIC_API_KEY?.trim()
+          ? "ANTHROPIC_API_KEY"
+          : resolvedEnvironment.ANTHROPIC_AUTH_TOKEN?.trim()
+            ? "ANTHROPIC_AUTH_TOKEN"
+            : capabilities.apiKeySource,
     });
   const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
   const usageLimits = !capabilities.usage

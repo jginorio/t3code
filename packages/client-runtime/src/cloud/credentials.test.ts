@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { providerCommandEnv, redactSecrets } from "./credentials.ts";
+import {
+  formatProviderEnv,
+  parseProviderEnv,
+  providerCommandEnv,
+  redactSecrets,
+} from "./credentials.ts";
 
 const secrets = {
   anthropicApiKey: "sk-ant-secret-value",
@@ -19,6 +24,9 @@ describe("provider credentials", () => {
     expect(env.CURSOR_API_KEY).toBe(secrets.cursorApiKey);
     expect(JSON.stringify(env)).not.toContain("codex-file-secret");
     expect(JSON.stringify(env)).not.toMatch(/oauth/i);
+    const file = formatProviderEnv(env);
+    expect(parseProviderEnv(file)).toEqual(env);
+    expect(file).not.toMatch(/oauth/i);
   });
 
   it("strips secrets and drops pairing material", () => {

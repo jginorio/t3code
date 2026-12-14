@@ -1,7 +1,7 @@
 // A decode failure can echo the credential payload, so the public error drops that cause.
 // oxlint-disable t3code/require-error-cause, effecttsgo/global-error-in-effect-failure, effecttsgo/global-error-in-effect-catch, effecttsgo/abort-controller-in-effect
 import { CloudAccountStatus, CloudCredentialPatch, DesktopCloudCommand } from "@t3tools/contracts";
-import { createVercelCloudProvider } from "@t3tools/client-runtime/cloud/vercel";
+import { createVercelCloudProvider, SERVE_SCRIPT } from "@t3tools/client-runtime/cloud/vercel";
 import { isCloudAccountRequired, isCloudMachineExpired } from "@t3tools/client-runtime/cloud";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -71,6 +71,26 @@ export const cloudAccountStatus = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const pushCredentials = Effect.fn("desktop.ipc.cloud.pushCredentials")(function* () {
+  const provider = yield* providerFor().pipe(Effect.orElseSucceed(() => null));
+  if (!provider?.syncCredentials) return;
+  const signal = AbortSignal.timeout(90_000);
+  const machines = yield* Effect.tryPromise({
+    try: () => provider.list(signal),
+    catch: () => new Error("Cloud request failed"),
+  }).pipe(Effect.orElseSucceed(() => []));
+  for (const machine of machines) {
+    if (machine.state !== "running") continue;
+    yield* Effect.tryPromise({
+      try: async () => {
+        await provider.syncCredentials!(machine.id, signal);
+        await provider.exec(machine.id, SERVE_SCRIPT, signal);
+      },
+      catch: () => new Error("Cloud request failed"),
+    }).pipe(Effect.ignore);
+  }
+});
+
 export const cloudSaveCredentials = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CLOUD_SAVE_CREDENTIALS_CHANNEL,
   payload: Schema.Unknown,
@@ -79,9 +99,12 @@ export const cloudSaveCredentials = DesktopIpc.makeIpcMethod({
     const patch = yield* decodeCredentialPatch(raw).pipe(
       Effect.mapError(() => new Error("Invalid cloud credentials")),
     );
-    return yield* DesktopVercelCredentials.writeVercelCredentials(patch).pipe(
+    const status = yield* DesktopVercelCredentials.writeVercelCredentials(patch).pipe(
       Effect.mapError(publicError),
     );
+    // A running sandbox still has the env it started with. Push the new file and restart t3.
+    yield* pushCredentials().pipe(Effect.ignore);
+    return status;
   }),
 });
 

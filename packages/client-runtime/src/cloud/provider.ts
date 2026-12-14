@@ -44,6 +44,11 @@ export interface CloudMachineProvider {
   /** Push the live session deadline out while a thread is open. */
   extend?(id: string, signal: AbortSignal): Promise<void>;
   /**
+   * Writes the current provider credentials into the machine.
+   * The next server start sources them. Credentials saved later need this again.
+   */
+  syncCredentials?(id: string, signal: AbortSignal): Promise<void>;
+  /**
    * Starts unmodified `claude auth login` and returns Anthropic's URL.
    * The session token stays in the sandbox.
    */

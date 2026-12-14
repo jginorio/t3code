@@ -22,6 +22,12 @@ export function ExpandableText({
   const textId = useId();
   const [expanded, setExpanded] = useState(false);
   const canExpand = collapsedText !== text || text.length > 180 || text.includes("\n");
+  // A long single-line error is already fully visible when line-clamp does not clip it,
+  // so the collapsed view is cut short and expanding reveals the rest.
+  const collapsed =
+    collapsedText === text && text.length > 180
+      ? `${text.slice(0, 160).trimEnd()}…`
+      : collapsedText;
 
   return (
     <div className={cn("min-w-0", className)}>
@@ -32,7 +38,7 @@ export function ExpandableText({
           !expanded && canExpand ? collapsedClassName : null,
         )}
       >
-        {expanded ? text : collapsedText}
+        {expanded ? text : collapsed}
       </div>
       {canExpand ? (
         <InlineButton

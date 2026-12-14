@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CloudMachineExpired } from "./errors.ts";
-import type { CloudProviderSecrets, StoredCloudCredentials, VercelAccount } from "./credentials.ts";
+import {
+  parseProviderEnv,
+  type CloudProviderSecrets,
+  type StoredCloudCredentials,
+  type VercelAccount,
+} from "./credentials.ts";
 import {
   createVercelCloudProvider,
   sandboxNameForThread,
@@ -10,7 +15,7 @@ import {
   type VercelSandboxApi,
   type VercelSandboxHandle,
 } from "./vercel.ts";
-import { SANDBOX_IMAGES, SERVER_PORT, TOOLCHAIN_SCRIPT } from "./vercelBootstrap.ts";
+import { SANDBOX_IMAGES, SERVER_PORT, SERVE_SCRIPT, TOOLCHAIN_SCRIPT } from "./vercelBootstrap.ts";
 
 const account: VercelAccount = {
   accessToken: "vercel-access-token-value",
@@ -191,6 +196,32 @@ describe("vercel sandbox driver", () => {
       info.mockRestore();
       error.mockRestore();
     }
+  });
+
+  it("puts the API key in the env file the server sources, and not on the command line", async () => {
+    const { provider, sandbox } = harness({ snapshotId: "snap_tools" });
+    await provider.create(
+      { name: "ignored", autoStopInterval: 45, threadId: "thread-1" },
+      AbortSignal.timeout(1000),
+    );
+    await provider.syncCredentials!(sandbox.name, AbortSignal.timeout(1000));
+    await provider.exec(sandbox.name, SERVE_SCRIPT, AbortSignal.timeout(1000));
+    const envFile = sandbox.files.find((file) => String(file.path).endsWith("/provider.env"));
+    expect(envFile).toMatchObject({ mode: 0o600 });
+    const serverEnv = parseProviderEnv(String(envFile?.content));
+    expect(serverEnv.ANTHROPIC_API_KEY).toBe(secrets.anthropicApiKey);
+    expect(serverEnv.CURSOR_API_KEY).toBe(secrets.cursorApiKey);
+    expect(serverEnv.CODEX_API_KEY).toBe(secrets.openaiApiKey);
+    expect(serverEnv).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    const serve = sandbox.commands.find((command) =>
+      (command.args ?? []).join(" ").includes("t3 serve"),
+    );
+    expect(serve?.args?.join(" ")).toContain('. "$ENV_FILE"');
+    expect(serve?.args?.join(" ")).not.toContain(secrets.anthropicApiKey);
+    expect(serve?.env).toBeUndefined();
+    expect(SERVE_SCRIPT.indexOf('. "$ENV_FILE"')).toBeLessThan(
+      SERVE_SCRIPT.indexOf("nohup t3 serve"),
+    );
   });
 
   it("installs inline when no snapshot is saved, using node 24 first", async () => {

@@ -31,6 +31,7 @@ function setup(initial: CloudMachine["state"] = "running", issuance = "issuance"
     getConnection: vi.fn(async (_id: string, port: number) => `https://${port}.example.test`),
     expose: vi.fn(async (_id: string, port: number) => `https://${port}.example.test`),
     extend: vi.fn(async () => {}),
+    syncCredentials: vi.fn(async () => {}),
   } satisfies CloudMachineProvider;
   const platform = {
     provider: async () => (account ? provider : null),
@@ -67,6 +68,13 @@ describe("cloud machine operations", () => {
     expect(bootstrap).toBe(SERVE_SCRIPT);
     expect(bootstrap).toContain("--host 0.0.0.0 --port 3773");
     expect(bootstrap).toContain("ConnectTimeout=5");
+    expect(bootstrap).toContain('. "$ENV_FILE"');
+    const serveIndex = provider.exec.mock.calls.findIndex((call) =>
+      String(call[1]).includes("t3 serve"),
+    );
+    expect(provider.syncCredentials.mock.invocationCallOrder[0]).toBeLessThan(
+      provider.exec.mock.invocationCallOrder[serveIndex] ?? 0,
+    );
   });
 
   it("opens an exposed preview port and refuses one that is not a dev port", async () => {

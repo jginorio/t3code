@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { Sandbox } from "@vercel/sandbox";
 
 import {
+  formatProviderEnv,
   providerCommandEnv,
   publicCloudError,
   secretValues,
@@ -21,6 +22,8 @@ import {
   TOOLCHAIN_MARKER,
   TOOLCHAIN_SCRIPT,
 } from "./vercelBootstrap.ts";
+
+export { SERVE_SCRIPT } from "./vercelBootstrap.ts";
 
 /** Hobby sessions last 45 minutes. Pro and Enterprise last 24 hours. Extend while the thread is open. */
 const SESSION_TIMEOUT_MS = 45 * 60 * 1000;
@@ -323,9 +326,7 @@ export function createVercelCloudProvider(input: {
     return sandbox.createUser("t3", { signal });
   };
 
-  const writeCodexAuth = async (sandbox: VercelSandboxHandle, signal: AbortSignal) => {
-    const authJson = input.secrets.codexAuthJson?.trim();
-    if (!authJson) return;
+  const sandboxHome = async (sandbox: VercelSandboxHandle, signal: AbortSignal) => {
     const username = sandbox.getDefaultUser
       ? (await sandbox.getDefaultUser({ signal })).username
       : await runChecked(sandbox, { cmd: "id", args: ["-un"], signal }, secrets);
@@ -341,6 +342,41 @@ export function createVercelCloudProvider(input: {
     const home = /^\/[A-Za-z0-9._/-]+$/.test(reportedHome) ? reportedHome : "/tmp";
     const ownerName = /^[a-z_][a-z0-9_-]{0,31}$/.test(username) ? username : "t3";
     const owner = username === "root" ? "t3:t3" : ownerName;
+    return { home, owner };
+  };
+
+  const writeProviderEnv = async (sandbox: VercelSandboxHandle, signal: AbortSignal) => {
+    const { home, owner } = await sandboxHome(sandbox, signal);
+    const directory = `${home}/.config/t3`;
+    await runChecked(sandbox, { cmd: "mkdir", args: ["-p", directory], signal }, secrets);
+    await sandbox.writeFiles(
+      [
+        {
+          path: `${directory}/provider.env`,
+          content: `${formatProviderEnv(commandEnv)}\n`,
+          mode: 0o600,
+        },
+      ],
+      { signal },
+    );
+    await runChecked(
+      sandbox,
+      {
+        cmd: "bash",
+        args: [
+          "-c",
+          `chown ${owner} ${directory}/provider.env && chmod 600 ${directory}/provider.env`,
+        ],
+        signal,
+      },
+      secrets,
+    );
+  };
+
+  const writeCodexAuth = async (sandbox: VercelSandboxHandle, signal: AbortSignal) => {
+    const authJson = input.secrets.codexAuthJson?.trim();
+    if (!authJson) return;
+    const { home, owner } = await sandboxHome(sandbox, signal);
     await runChecked(
       sandbox,
       { cmd: "mkdir", args: ["-p", `${home}/.codex`], sudo: true, signal },
@@ -512,6 +548,7 @@ export function createVercelCloudProvider(input: {
     },
     async create(spec, signal) {
       const sandbox = await createSandbox(spec, signal);
+      await writeProviderEnv(sandbox, signal);
       await writeCodexAuth(sandbox, signal);
       const ready = await runChecked(
         sandbox,
@@ -539,6 +576,12 @@ export function createVercelCloudProvider(input: {
     },
     async start(id, signal) {
       const sandbox = await get(id, true, signal);
+      await writeProviderEnv(sandbox, signal);
+      await writeCodexAuth(sandbox, signal);
+    },
+    async syncCredentials(id, signal) {
+      const sandbox = await get(id, true, signal);
+      await writeProviderEnv(sandbox, signal);
       await writeCodexAuth(sandbox, signal);
     },
     async stop(id, signal) {
@@ -566,10 +609,11 @@ export function createVercelCloudProvider(input: {
     async exec(id, command, signal) {
       const sandbox = await get(id, true, signal);
       try {
+        // No command env here. A partial env replaces HOME, and a background
+        // `t3 serve` does not keep the command env after this shell exits.
         const result = await sandbox.runCommand({
           cmd: "bash",
           args: ["-c", command],
-          env: commandEnv,
           signal,
         });
         if (result.exitCode !== 0)
