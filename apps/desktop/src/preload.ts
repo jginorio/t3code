@@ -200,6 +200,19 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   dismissSnapShotAnimation: (id) =>
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
+  cloudMachines: true,
+  cloudAccountStatus: () => ipcRenderer.invoke(IpcChannels.CLOUD_ACCOUNT_STATUS_CHANNEL),
+  cloudSaveCredentials: (patch) =>
+    ipcRenderer.invoke(IpcChannels.CLOUD_SAVE_CREDENTIALS_CHANNEL, patch),
+  cloudCommand: (command) => ipcRenderer.invoke(IpcChannels.CLOUD_COMMAND_CHANNEL, command),
+  cloudAbort: () => ipcRenderer.invoke(IpcChannels.CLOUD_ABORT_CHANNEL),
+  onCloudProgress: (listener) => {
+    const wrapped = (_event: unknown, phase: unknown) => {
+      if (phase === "preparing" || phase === "inline") listener(phase);
+    };
+    ipcRenderer.on(IpcChannels.CLOUD_PROGRESS_CHANNEL, wrapped);
+    return () => ipcRenderer.removeListener(IpcChannels.CLOUD_PROGRESS_CHANNEL, wrapped);
+  },
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(

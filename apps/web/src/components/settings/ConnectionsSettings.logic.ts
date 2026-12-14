@@ -94,6 +94,12 @@ export function resolveTailscaleServeBaseUrl(
   }
 }
 
+export function supportsCloudMachines(
+  bridge: { readonly cloudMachines?: boolean } | null | undefined,
+): boolean {
+  return bridge?.cloudMachines === true;
+}
+
 export function isWslSettingsRowVisible(input: {
   readonly state: DesktopWslState | null;
   readonly error: string | null;

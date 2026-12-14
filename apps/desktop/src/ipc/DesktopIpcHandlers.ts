@@ -11,6 +11,7 @@ import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
+import * as CloudIpc from "./methods/cloud.ts";
 import {
   getHostEnvironmentId,
   getLocalEnvironmentEnabled,
@@ -146,6 +147,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(dismissSnapShotAnimation);
   yield* ipc.handle(acknowledgeSnapShot);
   yield* ipc.handle(setConnectionCatalog);
+
+  yield* ipc.handle(CloudIpc.cloudAccountStatus);
+  yield* ipc.handle(CloudIpc.cloudSaveCredentials);
+  yield* ipc.handle(CloudIpc.cloudCommand);
+  yield* ipc.handle(CloudIpc.cloudAbort);
 
   yield* ipc.handle(discoverSshHosts);
   yield* ipc.handle(resolveSshHost);

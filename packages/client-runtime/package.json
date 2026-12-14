@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./cloud": "./src/cloud/index.ts",
+    "./cloud/vercel": "./src/cloud/vercel.ts",
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
@@ -818,6 +820,7 @@
     "@t3tools/shared": "workspace:*",
     "@t3tools/source-control-core": "workspace:*",
     "@t3tools/source-control-definitions": "workspace:*",
+    "@vercel/sandbox": "5.3.1",
     "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
     "emojibase-data": "18.0.0",

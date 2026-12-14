@@ -65,6 +65,7 @@ export interface PairingConnectionInput {
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
+  readonly cloudMachine?: NonNullable<BearerConnectionProfile["cloudMachine"]>;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
@@ -83,6 +84,7 @@ export interface DirectPairingInput {
 export interface BearerConnectionUpdateInput {
   readonly environmentId: EnvironmentId;
   readonly httpBaseUrl: string;
+  readonly connectionId?: string;
 }
 
 export class ConnectionOnboarding extends Context.Service<
@@ -162,7 +164,10 @@ export const preparePairingRegistration = Effect.fn(
   ) {
     return yield* differentMachineError(descriptor.label);
   }
-  const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
+  // Signed cloud hosts rotate, but every credential for one sandbox stays on one saved route.
+  const connectionId = input.cloudMachine
+    ? `cloud:${descriptor.environmentId}:${input.cloudMachine.provider}:${input.cloudMachine.machineId}`
+    : bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
@@ -175,6 +180,7 @@ export const preparePairingRegistration = Effect.fn(
       label: descriptor.label,
       httpBaseUrl: target.httpBaseUrl,
       wsBaseUrl: target.wsBaseUrl,
+      ...(input.cloudMachine ? { cloudMachine: input.cloudMachine } : {}),
     }),
   };
   // The registry checks again under its lease; this early check keeps a refused code unspent.
@@ -190,8 +196,12 @@ export const preparePairingRegistration = Effect.fn(
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+  // Cloud URLs are public. Pairing plus the bearer token is the gate, and the sandbox's
+  // internal host would not match a DPoP proof made for the public https URL.
   const dpopProof =
-    descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
+    descriptor.capabilities.accessTokenRenewal === true &&
+    Option.isSome(signer) &&
+    input.cloudMachine === undefined
       ? yield* signer.value
           .createProof({
             method: "POST",
@@ -403,9 +413,12 @@ const updateBearerConnection = Effect.fn(
     saved === undefined
       ? undefined
       : connectionRoutes(saved).find(
-          (candidate) => candidate.target._tag === "BearerConnectionTarget",
+          (candidate) =>
+            candidate.target._tag === "BearerConnectionTarget" &&
+            (input.connectionId === undefined ||
+              candidate.target.connectionId === input.connectionId),
         );
-  const entry = saved === undefined || route === undefined ? saved : routeEntry(saved, route);
+  const entry = saved === undefined || route === undefined ? undefined : routeEntry(saved, route);
   const credential =
     entry?.target._tag === "BearerConnectionTarget"
       ? yield* credentials.get(entry.target.connectionId)
@@ -472,6 +485,9 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       label,
       httpBaseUrl,
       wsBaseUrl: deriveWsBaseUrl(httpBaseUrl),
+      ...(entry.profile.value.cloudMachine
+        ? { cloudMachine: entry.profile.value.cloudMachine }
+        : {}),
       ...(entry.profile.value.pairedOver === undefined
         ? {}
         : { pairedOver: entry.profile.value.pairedOver }),

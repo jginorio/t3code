@@ -18,6 +18,8 @@ import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadE
  */
 export function ChatBannerLane(props: {
   environmentId: EnvironmentId;
+  claudeMachineId?: string | null;
+  claudeInstanceId?: ProviderInstanceId | null;
   providerStatus: ServerProvider | null;
   providerStatusDismissalKey: string | null;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
@@ -45,6 +47,8 @@ export function ChatBannerLane(props: {
     <div className="chat-banner-lane pointer-events-none absolute top-0 z-30 flex flex-col">
       <ProviderStatusBanner
         environmentId={props.environmentId}
+        {...(props.claudeMachineId ? { claudeMachineId: props.claudeMachineId } : {})}
+        {...(props.claudeInstanceId ? { claudeInstanceId: props.claudeInstanceId } : {})}
         status={providerStatus}
         onDismiss={() => dismissProviderStatusBannerForSession(providerStatusDismissalKey)}
         onOpenProviderSetup={onOpenProviderSetup}
