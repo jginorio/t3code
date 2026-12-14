@@ -23253,5 +23253,7 @@
   "cbdc44603ceb8f3e": "Your messages have not been sent.",
   "86629d11841856d3": "First launch builds the image. Add the write:snapshots permission to your Daytona key to make later launches fast.",
   "6b890b5e8e65edcc": "Checking for this thread's sandbox…",
-  "459550d3e3efa08d": "Starting T3…"
+  "459550d3e3efa08d": "Starting T3…",
+  "9052a43b59444afa": "Sandbox ready.",
+  "4bc54928e9d46471": ["Sign in to ", ["provider"], " on this sandbox to send your messages."]
 }

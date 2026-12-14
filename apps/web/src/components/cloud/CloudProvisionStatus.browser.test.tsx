@@ -16,6 +16,7 @@ function setup(
       <CloudProvisionStatusView
         inlineBuild={false}
         waiting={1}
+        signInProvider={null}
         elapsedSeconds={0}
         cancelling={false}
         {...actions}
@@ -71,4 +72,13 @@ it("says a cancelled thread did not send, and can switch to Local", async () => 
 it("shows nothing once the queue is empty and nothing is starting", async () => {
   await using screen = await render(setup({ status: { kind: "idle" }, waiting: 0 }).ui);
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+});
+
+it("says which provider to sign in to when the sandbox is ready but signed out", async () => {
+  await using screen = await render(
+    setup({ status: { kind: "ready", environmentId: "env" }, signInProvider: "Claude" }).ui,
+  );
+  await expect
+    .element(screen.getByText("Sign in to Claude on this sandbox to send your messages."))
+    .toBeVisible();
 });

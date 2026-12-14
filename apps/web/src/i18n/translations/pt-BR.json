@@ -23562,5 +23562,7 @@
   "cbdc44603ceb8f3e": "Suas mensagens não foram enviadas.",
   "86629d11841856d3": "A primeira inicialização cria a imagem. Adicione a permissão write:snapshots à sua chave da Daytona para tornar as próximas inicializações rápidas.",
   "6b890b5e8e65edcc": "Verificando a sandbox deste thread…",
-  "459550d3e3efa08d": "Iniciando o T3…"
+  "459550d3e3efa08d": "Iniciando o T3…",
+  "9052a43b59444afa": "Sandbox pronta.",
+  "4bc54928e9d46471": ["Entre no ", ["provider"], " nesta sandbox para enviar suas mensagens."]
 }

@@ -23,6 +23,8 @@ export function CloudProvisionStatusView(props: {
   readonly status: ProvisionSnapshot<unknown>["status"];
   readonly inlineBuild: boolean;
   readonly waiting: number;
+  /** The provider the queued messages wait to be signed in to on the sandbox. */
+  readonly signInProvider: string | null;
   readonly elapsedSeconds: number;
   readonly cancelling: boolean;
   readonly onCancel: () => void;
@@ -56,6 +58,13 @@ export function CloudProvisionStatusView(props: {
               {formatElapsed(props.elapsedSeconds)}
             </span>
           </>
+        ) : status.kind === "ready" && props.signInProvider !== null ? (
+          <span>
+            <span className="font-medium">{gt`Sandbox ready.`}</span>{" "}
+            <span className="text-muted-foreground">
+              {gt`Sign in to ${{ provider: props.signInProvider }} on this sandbox to send your messages.`}
+            </span>
+          </span>
         ) : status.kind === "ready" ? (
           <span className="font-medium">
             <T>Sandbox ready. Sending your messages…</T>
@@ -133,8 +142,9 @@ function switchToLocal(queueKey: string, draftId: DraftId | null) {
 export function CloudProvisionStatus(props: {
   readonly queueKey: string | null;
   readonly draftId: DraftId | null;
+  readonly signInProvider: string | null;
 }) {
-  const { queueKey, draftId } = props;
+  const { queueKey, draftId, signInProvider } = props;
   const thread = useCloudThread(queueKey);
   const now = useNowSecond();
   const [cancelling, setCancelling] = useState(false);
@@ -145,6 +155,7 @@ export function CloudProvisionStatus(props: {
       status={thread.status}
       inlineBuild={thread.inlineBuild}
       waiting={thread.messages.length}
+      signInProvider={signInProvider}
       elapsedSeconds={Math.floor((now - startedAt) / 1000)}
       cancelling={cancelling}
       onCancel={() => {

@@ -395,8 +395,10 @@ export function useCloudQueueDelivery(input: {
   readonly queueKey: string | null;
   readonly environmentId: EnvironmentId;
   readonly send: CloudQueueSender;
+  /** A fresh sandbox has no provider login, and a message sent before one fails. */
+  readonly providerSignedOut: boolean;
 }) {
-  const { queueKey, environmentId } = input;
+  const { queueKey, environmentId, providerSignedOut } = input;
   const thread = useCloudThread(queueKey);
   const sandboxEnvironmentId = thread.status.kind === "ready" ? thread.status.environmentId : null;
   // The view shows the thread on its sandbox, which is where the messages have to be sent from.
@@ -412,7 +414,7 @@ export function useCloudQueueDelivery(input: {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the queued messages through the Daytona-paired thread, an external system
   useEffect(() => {
-    if (queueKey === null || !attached || !waiting) return;
+    if (queueKey === null || !attached || !waiting || providerSignedOut) return;
     const controller = new AbortController();
     void (async () => {
       for (let attempt = 0; attempt < DELIVERY_ATTEMPTS && !controller.signal.aborted; attempt++) {
@@ -423,5 +425,6 @@ export function useCloudQueueDelivery(input: {
       }
     })();
     return () => controller.abort();
-  }, [queueKey, attached, waiting]);
+  }, [queueKey, attached, waiting, providerSignedOut]);
+  return { waitingForSignIn: attached && waiting && providerSignedOut };
 }

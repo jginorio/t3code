@@ -23623,5 +23623,11 @@
   "cbdc44603ceb8f3e": "Deine Nachrichten wurden nicht gesendet.",
   "86629d11841856d3": "Beim ersten Start wird das Image erstellt. Füge deinem Daytona-Schlüssel die Berechtigung write:snapshots hinzu, damit spätere Starts schnell gehen.",
   "6b890b5e8e65edcc": "Suche nach der Sandbox dieses Threads…",
-  "459550d3e3efa08d": "T3 wird gestartet…"
+  "459550d3e3efa08d": "T3 wird gestartet…",
+  "9052a43b59444afa": "Sandbox bereit.",
+  "4bc54928e9d46471": [
+    "Melde dich in dieser Sandbox bei ",
+    ["provider"],
+    " an, um deine Nachrichten zu senden."
+  ]
 }

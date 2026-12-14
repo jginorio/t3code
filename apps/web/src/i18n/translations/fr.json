@@ -23661,5 +23661,11 @@
   "cbdc44603ceb8f3e": "Vos messages n'ont pas été envoyés.",
   "86629d11841856d3": "Le premier lancement construit l'image. Ajoutez l'autorisation write:snapshots à votre clé Daytona pour accélérer les lancements suivants.",
   "6b890b5e8e65edcc": "Recherche de la sandbox de ce fil…",
-  "459550d3e3efa08d": "Démarrage de T3…"
+  "459550d3e3efa08d": "Démarrage de T3…",
+  "9052a43b59444afa": "Sandbox prête.",
+  "4bc54928e9d46471": [
+    "Connectez-vous à ",
+    ["provider"],
+    " dans cette sandbox pour envoyer vos messages."
+  ]
 }

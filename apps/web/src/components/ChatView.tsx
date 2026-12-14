@@ -454,6 +454,7 @@ import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { useCloudDraftProvisioning, useCloudQueueDelivery } from "./chat/useCloudDraftProvisioning";
+import { formatProviderDriverKindLabel } from "../providerModels";
 import { CloudProvisionStatus } from "./cloud/CloudProvisionStatus";
 import { useCloudDesktopAvailable } from "~/state/cloudThreads";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
@@ -3589,10 +3590,11 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   });
-  useCloudQueueDelivery({
+  const cloudDelivery = useCloudQueueDelivery({
     queueKey: cloudDraft.queue.key,
     environmentId,
     send: sendQueuedCloudMessage,
+    providerSignedOut: activeProviderStatus?.auth.status === "unauthenticated",
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -4116,7 +4118,16 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            <CloudProvisionStatus queueKey={cloudDraft.queue.key} draftId={draftId} />
+            <CloudProvisionStatus
+              queueKey={cloudDraft.queue.key}
+              draftId={draftId}
+              signInProvider={
+                cloudDelivery.waitingForSignIn && activeProviderStatus
+                  ? activeProviderStatus.displayName?.trim() ||
+                    formatProviderDriverKindLabel(activeProviderStatus.driver)
+                  : null
+              }
+            />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}

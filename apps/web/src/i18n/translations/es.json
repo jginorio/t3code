@@ -23553,5 +23553,11 @@
   "cbdc44603ceb8f3e": "Tus mensajes no se han enviado.",
   "86629d11841856d3": "El primer inicio crea la imagen. Añade el permiso write:snapshots a tu clave de Daytona para que los siguientes inicios sean rápidos.",
   "6b890b5e8e65edcc": "Buscando la sandbox de este hilo…",
-  "459550d3e3efa08d": "Iniciando T3…"
+  "459550d3e3efa08d": "Iniciando T3…",
+  "9052a43b59444afa": "Sandbox lista.",
+  "4bc54928e9d46471": [
+    "Inicia sesión en ",
+    ["provider"],
+    " en esta sandbox para enviar tus mensajes."
+  ]
 }

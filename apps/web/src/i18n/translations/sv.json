@@ -23390,5 +23390,11 @@
   "cbdc44603ceb8f3e": "Dina meddelanden har inte skickats.",
   "86629d11841856d3": "Första starten bygger avbilden. Lägg till behörigheten write:snapshots på din Daytona-nyckel så blir senare starter snabba.",
   "6b890b5e8e65edcc": "Letar efter den här trådens sandlåda…",
-  "459550d3e3efa08d": "Startar T3…"
+  "459550d3e3efa08d": "Startar T3…",
+  "9052a43b59444afa": "Sandlådan är klar.",
+  "4bc54928e9d46471": [
+    "Logga in på ",
+    ["provider"],
+    " i den här sandlådan för att skicka dina meddelanden."
+  ]
 }

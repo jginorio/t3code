@@ -25203,5 +25203,11 @@
   "cbdc44603ceb8f3e": "Twoje wiadomości nie zostały wysłane.",
   "86629d11841856d3": "Pierwsze uruchomienie buduje obraz. Dodaj uprawnienie write:snapshots do klucza Daytona, aby kolejne uruchomienia były szybkie.",
   "6b890b5e8e65edcc": "Sprawdzanie piaskownicy tego wątku…",
-  "459550d3e3efa08d": "Uruchamianie T3…"
+  "459550d3e3efa08d": "Uruchamianie T3…",
+  "9052a43b59444afa": "Piaskownica gotowa.",
+  "4bc54928e9d46471": [
+    "Zaloguj się do ",
+    ["provider"],
+    " w tej piaskownicy, aby wysłać wiadomości."
+  ]
 }
