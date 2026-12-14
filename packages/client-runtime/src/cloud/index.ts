@@ -1,4 +1,5 @@
 export * from "./provider.ts";
 export * from "./operations.ts";
-export { createDaytonaProvider } from "./daytona.ts";
 export * from "./desktop.ts";
+export { createDaytonaCloudProvider } from "./daytonaCloud.ts";
+export { reservationHasRoom } from "./daytonaMacos.ts";

@@ -1,13 +1,16 @@
-import type { CloudMachine } from "@t3tools/client-runtime/cloud";
+import type { CloudMachine, MacReservation } from "@t3tools/client-runtime/cloud";
 import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 import { cloudMachines } from "~/connection/cloudMachines";
 import { parseCloudIdleMinutes, parseCloudPort } from "~/connection/cloudThreads.logic";
-import { useCloudIdleMinutes } from "~/state/cloudThreads";
+import { useCloudIdleMinutes, useMacReservations } from "~/state/cloudThreads";
+import { openReserveMacDialog } from "~/state/reserveMac";
 import { readEnvironmentScope } from "~/state/session";
-import { cloudMachineStates, cloudPhaseLabels } from "../cloud/cloudLabels";
+import { cloudMachineStates, cloudPhaseLabels, macReservationStatuses } from "../cloud/cloudLabels";
+import { formatMacEnd } from "../cloud/macFormat";
+import { ReserveMacDialog } from "../cloud/ReserveMacDialog";
 import { confirmDestroyCloudMachine } from "../cloud/confirmDestroyCloudMachine";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -21,6 +24,7 @@ export type CloudSettingsActions = Pick<
   typeof cloudMachines,
   | "cancel"
   | "refresh"
+  | "refreshReservations"
   | "saveKey"
   | "open"
   | "desktop"
@@ -36,7 +40,7 @@ export function CloudMachinesSettings({
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
-  const snapshot = useSyncExternalStore(cloudMachines.subscribe, cloudMachines.getSnapshot);
+  const snapshot = useMacReservations(true);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the desktop key and refresh Daytona when opening settings.
   useEffect(() => {
@@ -53,22 +57,28 @@ export function CloudMachinesSettings({
   };
 
   return (
-    <CloudMachinesSettingsView
-      snapshot={snapshot}
-      actions={cloudMachines}
-      onDestroy={confirmDestroy}
-    />
+    <>
+      <ReserveMacDialog />
+      <CloudMachinesSettingsView
+        snapshot={snapshot}
+        actions={cloudMachines}
+        onDestroy={confirmDestroy}
+        onReserve={() => void openReserveMacDialog()}
+      />
+    </>
   );
 }
 
 export function CloudMachinesSettingsView({
-  snapshot: { configured, machines, phase, forwards },
+  snapshot: { configured, machines, phase, forwards, reservations, macAvailable },
   actions,
   onDestroy,
+  onReserve,
 }: {
   readonly snapshot: ReturnType<typeof cloudMachines.getSnapshot>;
   readonly actions: CloudSettingsActions;
   readonly onDestroy: (machine: CloudMachine) => void;
+  readonly onReserve: () => void;
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -89,7 +99,11 @@ export function CloudMachinesSettingsView({
             </Button>
           </div>
         ) : configured || phase === "failed" ? (
-          <Button size="sm" variant="outline" onClick={() => void actions.refresh()}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void actions.refresh().then(() => actions.refreshReservations())}
+          >
             <T>Refresh</T>
           </Button>
         ) : null
@@ -116,6 +130,9 @@ export function CloudMachinesSettingsView({
               launches after that.
             </T>
           </p>
+          {macAvailable ? (
+            <MacReservationsSection reservations={reservations} busy={busy} onReserve={onReserve} />
+          ) : null}
           {machines.length === 0 && phase === "idle" ? (
             <p className={`${ITEM_ROW_CLASSNAME} text-xs text-muted-foreground`}>
               <T>No cloud machines yet.</T>
@@ -149,6 +166,74 @@ export function CloudMachinesSettingsView({
         <DaytonaKeyForm busy={busy} actions={actions} />
       )}
     </SettingsSection>
+  );
+}
+
+/** The Macs reserved on the Daytona account, read-only; buying another goes through its dialog. */
+function MacReservationsSection({
+  reservations,
+  busy,
+  onReserve,
+}: {
+  readonly reservations: readonly MacReservation[] | null;
+  readonly busy: boolean;
+  readonly onReserve: () => void;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const shown = reservations?.filter((reservation) => reservation.status !== "released") ?? [];
+  return (
+    <div className={`${ITEM_ROW_CLASSNAME} space-y-2`} data-mac-reservations>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-32">
+          <h3 className="text-sm font-medium">
+            <T>Mac reservations</T>
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Cloud threads on macOS run on a Mac reserved from Daytona for a fixed, paid period.
+              When it ends, the Mac is wiped.
+            </T>
+          </p>
+        </div>
+        <Button size="sm" variant="outline" disabled={busy} onClick={onReserve}>
+          <T>Reserve a Mac…</T>
+        </Button>
+      </div>
+      {reservations === null ? (
+        <p className="text-xs text-muted-foreground">
+          <T>Loading reservations…</T>
+        </p>
+      ) : shown.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          <T>No Mac reserved.</T>
+        </p>
+      ) : (
+        <ul className="space-y-1">
+          {shown.map((reservation) => (
+            <li
+              key={reservation.id}
+              className="flex flex-wrap items-baseline gap-x-2 text-xs"
+              data-mac-reservation={reservation.status}
+            >
+              <span className="font-medium">{reservation.model ?? gt`Unknown model`}</span>
+              <span className="text-muted-foreground">
+                {reservation.region}
+                {" · "}
+                {m(
+                  macReservationStatuses[
+                    reservation.status as keyof typeof macReservationStatuses
+                  ] ?? macReservationStatuses.unknown,
+                )}
+                {reservation.periodEnd === null
+                  ? null
+                  : ` · ${gt`Ends ${{ end: formatMacEnd(reservation.periodEnd) }}`}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -220,7 +305,7 @@ function IdleTimeoutField() {
 }
 
 function MachineRow({
-  machine: { id, name, state, threadId, project },
+  machine: { id, name, state, threadId, project, os },
   localPort,
   busy,
   actions,
@@ -250,6 +335,7 @@ function MachineRow({
           <h3 className="wrap-anywhere text-sm font-medium">{name}</h3>
           <p className="text-xs text-muted-foreground">
             {m(cloudMachineStates[state])}
+            {os === "macos" ? ` · ${gt`macOS`}` : null}
             {" · "}
             {threadId === undefined
               ? gt`Not linked to a thread`
@@ -267,9 +353,11 @@ function MachineRow({
         </Button>
         {state === "running" ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => void actions.desktop(id)}>
-              <T>VNC desktop</T>
-            </Button>
+            {os === "macos" ? null : (
+              <Button size="sm" variant="outline" onClick={() => void actions.desktop(id)}>
+                <T>VNC desktop</T>
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => void actions.stop(id)}>
               <T>Stop</T>
             </Button>
@@ -297,14 +385,16 @@ function MachineRow({
                   />
                 </span>
               </Label>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!validPort}
-                onClick={() => void actions.preview(id, portNumber)}
-              >
-                <T>Preview</T>
-              </Button>
+              {os === "macos" ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!validPort}
+                  onClick={() => void actions.preview(id, portNumber)}
+                >
+                  <T>Preview</T>
+                </Button>
+              )}
               {localPort === undefined ? (
                 <Button
                   size="sm"

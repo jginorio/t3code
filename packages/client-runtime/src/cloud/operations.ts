@@ -1,5 +1,13 @@
 import * as Effect from "effect/Effect";
-import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
+import { lacksScope } from "./daytonaHttp.ts";
+import { MACOS_BOOTSTRAP } from "./macosBootstrap.ts";
+import type {
+  CloudMachine,
+  CloudMachineProvider,
+  CloudOs,
+  MacQuote,
+  MacReservation,
+} from "./provider.ts";
 
 const SERVER_PORT = 3773;
 const BOOTSTRAP = `set -eu
@@ -24,6 +32,7 @@ type Phase =
   | "pairing"
   | "stopping"
   | "destroying"
+  | "reserving"
   | "preview"
   | "desktop"
   | "forward"
@@ -34,6 +43,10 @@ interface Snapshot {
   // False until the first request reached Daytona, so "no key" is not shown before it is known.
   readonly checked: boolean;
   readonly machines: readonly CloudMachine[];
+  // Null until loaded. Reserved Macs are paid for, so they are only ever shown, not assumed.
+  readonly reservations: readonly MacReservation[] | null;
+  // False when the account cannot use macOS sandboxes, so the picker says so instead of failing.
+  readonly macAvailable: boolean;
   readonly phase: Phase;
   readonly forwards: Readonly<Record<string, number>>;
 }
@@ -52,17 +65,30 @@ interface Platform {
   pair(route: CloudRoute, credential: string): Promise<void>;
   forget(machineId: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  forward(input: { machineId: string; token: string; port: number }): Promise<number>;
+  forward(input: {
+    machineId: string;
+    token: string;
+    port: number;
+    // The SSH gateway of a macOS machine, which is not the one Linux machines share.
+    gateway?: { host: string; port: number };
+    // The tunnel that carries the T3 server, kept apart from a user's dev-server forward.
+    slot?: "server";
+  }): Promise<number>;
   closeForward(machineId: string): Promise<void>;
 }
 
-async function wakeCloudMachine(provider: CloudMachineProvider, id: string, signal: AbortSignal) {
+async function wakeCloudMachine(
+  provider: CloudMachineProvider,
+  id: string,
+  signal: AbortSignal,
+): Promise<CloudMachine> {
   let requested = false;
   for (;;) {
     signal.throwIfAborted();
-    const { state } = await provider.status(id, signal);
+    const machine = await provider.status(id, signal);
+    const { state } = machine;
     signal.throwIfAborted();
-    if (state === "running") return;
+    if (state === "running") return machine;
     if (state === "error") throw new Error("Machine unavailable");
     if (!requested && (state === "stopped" || state === "paused")) {
       const wake = state === "paused" ? provider.resume : provider.start;
@@ -73,6 +99,34 @@ async function wakeCloudMachine(provider: CloudMachineProvider, id: string, sign
       await Effect.runPromise(Effect.sleep("1 second"), { signal });
     }
   }
+}
+
+// The server on a Mac listens on its loopback, so it is reached through an SSH tunnel to a local
+// port. A signed preview URL is tried first only when the provider says it works.
+async function macServerHost(
+  provider: CloudMachineProvider,
+  id: string,
+  platform: Platform,
+  signal: AbortSignal,
+) {
+  if (provider.serverPreview) {
+    try {
+      return await provider.getConnection(id, SERVER_PORT, signal);
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  if (!provider.sshGateway) throw new Error("SSH unavailable");
+  const { token, host, port } = await provider.sshGateway(id, signal);
+  signal.throwIfAborted();
+  const local = await platform.forward({
+    machineId: id,
+    token,
+    port: SERVER_PORT,
+    gateway: { host, port },
+    slot: "server",
+  });
+  return `http://127.0.0.1:${local}`;
 }
 
 // The CLI's issuance ID, never the credential, survives remounts and failed redemptions.
@@ -86,9 +140,12 @@ async function connect(
   phase: (value: Phase) => void,
 ): Promise<string> {
   phase("starting");
-  await wakeCloudMachine(provider, id, signal);
+  const machine = await wakeCloudMachine(provider, id, signal);
   phase("connecting");
-  const descriptor: unknown = JSON.parse(await provider.exec(id, BOOTSTRAP, signal));
+  const mac = machine.os === "macos";
+  const descriptor: unknown = JSON.parse(
+    await provider.exec(id, mac ? MACOS_BOOTSTRAP : BOOTSTRAP, signal),
+  );
   if (
     !descriptor ||
     typeof descriptor !== "object" ||
@@ -99,7 +156,9 @@ async function connect(
     throw new Error("Invalid environment");
   }
   signal.throwIfAborted();
-  const host = await provider.getConnection(id, SERVER_PORT, signal);
+  const host = mac
+    ? await macServerHost(provider, id, platform, signal)
+    : await provider.getConnection(id, SERVER_PORT, signal);
   const route = {
     provider: provider.id,
     machineId: id,
@@ -140,6 +199,8 @@ export function createCloudMachines(platform: Platform) {
     configured: false,
     checked: false,
     machines: [],
+    reservations: null,
+    macAvailable: true,
     phase: "idle",
     forwards: {},
   };
@@ -226,6 +287,8 @@ export function createCloudMachines(platform: Platform) {
       readonly autoStopInterval: number;
       readonly threadId?: string;
       readonly project?: string;
+      readonly os?: CloudOs;
+      readonly reservation?: { readonly id: string; readonly region: string };
     }) {
       let environmentId: string | undefined;
       await run(
@@ -269,6 +332,8 @@ export function createCloudMachines(platform: Platform) {
         await wakeCloudMachine(provider, id, signal);
         const url = await provider.desktop(id, signal);
         signal.throwIfAborted();
+        // A VNC socket is only for the embedded viewer; no browser can open it as a link.
+        if (new URL(url).protocol === "wss:") throw new Error("Desktop is embedded only");
         await platform.openExternal(url);
       }),
     // A signed link to the machine's desktop for an embedded view, starting Computer Use. Only
@@ -300,14 +365,65 @@ export function createCloudMachines(platform: Platform) {
     forward: (machineId: string, port: number) =>
       run("forward", async (provider, signal) => {
         checkPort(port);
-        if (!provider.sshAccess) throw new Error("SSH unavailable");
-        await wakeCloudMachine(provider, machineId, signal);
-        const token = await provider.sshAccess(machineId, signal);
+        const machine = await wakeCloudMachine(provider, machineId, signal);
+        const gateway =
+          machine.os === "macos" && provider.sshGateway
+            ? await provider.sshGateway(machineId, signal)
+            : null;
+        if (!gateway && !provider.sshAccess) throw new Error("SSH unavailable");
+        const token = gateway?.token ?? (await provider.sshAccess?.(machineId, signal)) ?? "";
         signal.throwIfAborted();
-        const local = await platform.forward({ machineId, token, port });
+        const local = await platform.forward({
+          machineId,
+          token,
+          port,
+          ...(gateway ? { gateway: { host: gateway.host, port: gateway.port } } : {}),
+        });
         publish({ forwards: { ...snapshot.forwards, [machineId]: local } });
         if (signal.aborted) await closeTunnel(machineId);
       }),
     closeForward: (id: string) => run("forward", () => closeTunnel(id)),
+    refreshReservations: () =>
+      run("loading", async (provider, signal) => {
+        if (!provider.macos) return publish({ reservations: [], macAvailable: false });
+        try {
+          const reservations = await provider.macos.reservations(signal);
+          signal.throwIfAborted();
+          publish({ reservations, macAvailable: true });
+        } catch (error) {
+          if (!lacksScope(error)) throw error;
+          publish({ reservations: [], macAvailable: false });
+        }
+      }),
+    // The price of a Mac as the catalog lists it. Reading it never buys anything.
+    async quoteMac() {
+      let quote: MacQuote | null | undefined;
+      await run("loading", async (provider, signal) => {
+        quote = (await provider.macos?.quote(signal)) ?? null;
+      });
+      return quote;
+    },
+    // The only call that spends money, and only the reserve dialog's confirm button makes it. It
+    // resolves to the new reservation, or nothing if it was not made.
+    async reserveMac(input: {
+      readonly model: string;
+      readonly region: string;
+      readonly idempotencyKey: string;
+    }) {
+      let reserved: MacReservation | undefined;
+      await run("reserving", async (provider, signal) => {
+        if (!provider.macos) throw new Error("macOS unavailable");
+        reserved = await provider.macos.reserve(input, signal);
+        signal.throwIfAborted();
+        const { id } = reserved;
+        publish({
+          reservations: [
+            ...(snapshot.reservations ?? []).filter((item) => item.id !== id),
+            reserved,
+          ],
+        });
+      });
+      return reserved;
+    },
   };
 }

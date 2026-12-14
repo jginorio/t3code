@@ -5,8 +5,10 @@ import {
   cloudSendBlock,
   cloudSandboxName,
   desktopSurfaceAvailable,
+  macReservationEnding,
   parseCloudIdleMinutes,
   parseCloudPort,
+  usableMacReservation,
 } from "./cloudThreads.logic";
 
 describe("cloud thread sandboxes", () => {
@@ -58,6 +60,58 @@ describe("cloud thread sandboxes", () => {
     expect(cloudSendBlock({ ...base, keyChecked: false, keyConfigured: false })).toBe("checking");
     expect(cloudSendBlock({ ...base, provisioning: true })).toBe("provisioning");
     expect(cloudSendBlock({ ...base, cloudSelected: false, keyConfigured: false })).toBeNull();
+  });
+});
+
+describe("macOS cloud drafts", () => {
+  const base = {
+    cloudSelected: true,
+    provisioning: false,
+    keyChecked: true,
+    keyConfigured: true,
+  };
+  const free = { cores: 10, memoryMib: 16384, diskMib: 400_000 };
+  const reservation = {
+    id: "res",
+    status: "active",
+    model: "m4-10c-16g",
+    region: "us",
+    periodEnd: "2999-01-01T00:00:00Z",
+    free,
+  };
+
+  it("blocks the send until a Mac is reserved, and says why", () => {
+    const mac = { reservationsLoaded: true, accountSupported: true, hasReservation: false };
+    expect(cloudSendBlock({ ...base, mac })).toBe("no-mac");
+    expect(cloudSendBlock({ ...base, mac: { ...mac, hasReservation: true } })).toBeNull();
+    expect(cloudSendBlock({ ...base, mac: { ...mac, reservationsLoaded: false } })).toBe(
+      "checking",
+    );
+    expect(cloudSendBlock({ ...base, mac: { ...mac, accountSupported: false } })).toBe(
+      "mac-unavailable",
+    );
+    expect(cloudSendBlock({ ...base, keyConfigured: false, mac })).toBe("missing-key");
+  });
+
+  it("uses only an active reservation that has not ended and still has room", () => {
+    const now = Date.parse("2030-01-01T00:00:00Z");
+    expect(usableMacReservation([reservation], now)).toBe(reservation);
+    expect(usableMacReservation(null, now)).toBeNull();
+    expect(usableMacReservation([{ ...reservation, status: "ending" }], now)).toBeNull();
+    expect(
+      usableMacReservation([{ ...reservation, periodEnd: "2029-01-01T00:00:00Z" }], now),
+    ).toBeNull();
+    expect(usableMacReservation([{ ...reservation, free: { ...free, cores: 2 } }], now)).toBeNull();
+    expect(usableMacReservation([{ ...reservation, free: null }], now)).toBeNull();
+  });
+
+  it("warns when a reservation has under two hours left, because the Mac is wiped at its end", () => {
+    const now = Date.parse("2030-01-01T00:00:00Z");
+    expect(macReservationEnding("2030-01-01T01:59:00Z", now)).toBe("soon");
+    expect(macReservationEnding("2030-01-01T02:01:00Z", now)).toBe("later");
+    expect(macReservationEnding("2029-12-31T23:59:00Z", now)).toBe("ended");
+    expect(macReservationEnding(null, now)).toBeNull();
+    expect(macReservationEnding("not a date", now)).toBeNull();
   });
 });
 

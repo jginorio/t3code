@@ -1,6 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DAYTONA_DOCKERFILE } from "./dockerfile.ts";
+import {
+  createDaytonaSend,
+  httpStatus,
+  lacksScope,
+  readDaytonaJson,
+  sandboxPathId,
+} from "./daytonaHttp.ts";
 import type { CloudMachine, CloudMachineProvider } from "./provider.ts";
 
 const sandboxes = "https://app.daytona.io/api/sandbox";
@@ -79,63 +86,14 @@ function machine({ id, name, state, labels: tags }: typeof Sandbox.Type): CloudM
   };
 }
 
-const httpStatuses = new WeakMap<Error, number>();
-
-const httpError = (status: number) => {
-  const error = new Error(`Daytona request failed (HTTP ${status}).`);
-  httpStatuses.set(error, status);
-  return error;
-};
-
-const httpStatus = (error: unknown) =>
-  error instanceof Error ? (httpStatuses.get(error) ?? null) : null;
-const lacksScope = (error: unknown) => httpStatus(error) === 401 || httpStatus(error) === 403;
-
 // A snapshot in one of these states will not become usable by waiting.
 const unusableSnapshot = new Set(["inactive", "error", "build_failed", "removing"]);
-
-function sandboxId(id: string) {
-  if (!id || id === "." || id === "..") throw new Error("Invalid Daytona sandbox ID.");
-  return encodeURIComponent(id);
-}
-
-async function read<A>(response: Response, schema: Schema.Schema<A>) {
-  const data: unknown = await response.json().catch(() => null);
-  if (!Schema.is(schema)(data)) throw new Error("Invalid Daytona response.");
-  return data;
-}
 
 export function createDaytonaProvider(
   request: typeof fetch,
   { pollMs = BUILD_POLL_MS }: { readonly pollMs?: number } = {},
 ): CloudMachineProvider {
-  async function send(
-    method: "GET" | "POST" | "DELETE",
-    url: string,
-    signal: AbortSignal,
-    body?: object,
-  ) {
-    let response: Response;
-    try {
-      signal.throwIfAborted();
-      response = await request(url, {
-        method,
-        signal,
-        credentials: "omit",
-        redirect: "error",
-        cache: "no-store",
-        ...(body
-          ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-          : {}),
-      });
-    } catch {
-      if (signal.aborted) throw new DOMException("Daytona request cancelled.", "AbortError");
-      // The transport error can include the response body or request target.
-      throw new Error("Daytona request failed.");
-    }
-    if (!response.ok) throw httpError(response.status);
-    return response;
-  }
+  const send = createDaytonaSend(request);
 
   async function pause(signal: AbortSignal) {
     try {
@@ -150,7 +108,7 @@ export function createDaytonaProvider(
   async function snapshotState(signal: AbortSignal) {
     try {
       const response = await send("GET", `${snapshots}/${DEFAULT_SNAPSHOT}`, signal);
-      return (await read(response, Snapshot)).state;
+      return (await readDaytonaJson(response, Snapshot)).state;
     } catch (error) {
       if (httpStatus(error) === 404) return null;
       if (lacksScope(error)) return undefined;
@@ -171,7 +129,10 @@ export function createDaytonaProvider(
   async function waitForBuild(id: string, signal: AbortSignal) {
     for (let poll = 0; poll < BUILD_POLLS; poll++) {
       const built = machine(
-        await read(await send("GET", `${sandboxes}/${sandboxId(id)}`, signal), Sandbox),
+        await readDaytonaJson(
+          await send("GET", `${sandboxes}/${sandboxPathId(id)}`, signal),
+          Sandbox,
+        ),
       );
       if (built.state === "running") return built;
       if (built.state !== "starting") break;
@@ -204,15 +165,15 @@ export function createDaytonaProvider(
   }
 
   async function start(id: string, signal: AbortSignal) {
-    await send("POST", `${sandboxes}/${sandboxId(id)}/start`, signal);
+    await send("POST", `${sandboxes}/${sandboxPathId(id)}/start`, signal);
   }
 
   async function getConnection(id: string, port: number, signal: AbortSignal) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error("Invalid Daytona preview port.");
     }
-    const path = `${sandboxes}/${sandboxId(id)}/ports/${port}/signed-preview-url?expiresInSeconds=3600`;
-    const { url } = await read(await send("GET", path, signal), Preview);
+    const path = `${sandboxes}/${sandboxPathId(id)}/ports/${port}/signed-preview-url?expiresInSeconds=3600`;
+    const { url } = await readDaytonaJson(await send("GET", path, signal), Preview);
     let preview: URL;
     try {
       preview = new URL(url);
@@ -232,7 +193,10 @@ export function createDaytonaProvider(
       const query = new URLSearchParams({ labels: JSON.stringify(labels) });
       const cursors = new Set<string>();
       for (;;) {
-        const page = await read(await send("GET", `${sandboxes}?${query}`, signal), Page);
+        const page = await readDaytonaJson(
+          await send("GET", `${sandboxes}?${query}`, signal),
+          Page,
+        );
         for (const item of page.items) {
           if (item.labels?.t3code === labels.t3code) machines.push(machine(item));
         }
@@ -259,7 +223,10 @@ export function createDaytonaProvider(
       };
       if (snapshot !== undefined && snapshot !== DEFAULT_SNAPSHOT) {
         return machine(
-          await read(await send("POST", sandboxes, signal, { ...base, snapshot }), Sandbox),
+          await readDaytonaJson(
+            await send("POST", sandboxes, signal, { ...base, snapshot }),
+            Sandbox,
+          ),
         );
       }
       let announced = false;
@@ -270,18 +237,20 @@ export function createDaytonaProvider(
       };
       if ((await prepareImage(signal, announce)) === "snapshot") {
         const body = { ...base, snapshot: DEFAULT_SNAPSHOT };
-        return machine(await read(await send("POST", sandboxes, signal, body), Sandbox));
+        return machine(await readDaytonaJson(await send("POST", sandboxes, signal, body), Sandbox));
       }
       announce();
       const body = { ...base, buildInfo: { dockerfileContent: DAYTONA_DOCKERFILE }, ...RESOURCES };
-      const created = machine(await read(await send("POST", sandboxes, signal, body), Sandbox));
+      const created = machine(
+        await readDaytonaJson(await send("POST", sandboxes, signal, body), Sandbox),
+      );
       try {
         return await waitForBuild(created.id, signal);
       } catch (error) {
         // The caller never learns this ID, so nothing else can stop the build's compute.
         await send(
           "DELETE",
-          `${sandboxes}/${sandboxId(created.id)}`,
+          `${sandboxes}/${sandboxPathId(created.id)}`,
           AbortSignal.timeout(30_000),
         ).catch(() => undefined);
         throw error;
@@ -289,29 +258,32 @@ export function createDaytonaProvider(
     },
     async status(id, signal) {
       return machine(
-        await read(await send("GET", `${sandboxes}/${sandboxId(id)}`, signal), Sandbox),
+        await readDaytonaJson(
+          await send("GET", `${sandboxes}/${sandboxPathId(id)}`, signal),
+          Sandbox,
+        ),
       );
     },
     start,
     // Only VM snapshots can pause, but /start wakes both stopped and paused machines.
     resume: start,
     async stop(id, signal) {
-      await send("POST", `${sandboxes}/${sandboxId(id)}/stop`, signal);
+      await send("POST", `${sandboxes}/${sandboxPathId(id)}/stop`, signal);
     },
     async destroy(id, signal) {
-      await send("DELETE", `${sandboxes}/${sandboxId(id)}`, signal);
+      await send("DELETE", `${sandboxes}/${sandboxPathId(id)}`, signal);
     },
     async exec(id, command, signal) {
-      const path = `${toolbox}/${sandboxId(id)}/process/execute`;
+      const path = `${toolbox}/${sandboxPathId(id)}/process/execute`;
       // The toolbox default (10s) can cut off the T3 server readiness check.
       const response = await send("POST", path, signal, { command, timeout: 120 });
-      const execution = await read(response, Execution);
+      const execution = await readDaytonaJson(response, Execution);
       if ((execution.exitCode ?? execution.code) !== 0) throw new Error("Daytona command failed.");
       return execution.result;
     },
     getConnection,
     async desktop(id, signal) {
-      await send("POST", `${toolbox}/${sandboxId(id)}/computeruse/start`, signal);
+      await send("POST", `${toolbox}/${sandboxPathId(id)}/computeruse/start`, signal);
       const url = new URL(await getConnection(id, 6080, signal));
       url.pathname = "/vnc.html";
       url.searchParams.set("autoconnect", "true");
@@ -319,11 +291,11 @@ export function createDaytonaProvider(
       return url.toString();
     },
     async stopDesktop(id, signal) {
-      await send("POST", `${toolbox}/${sandboxId(id)}/computeruse/stop`, signal);
+      await send("POST", `${toolbox}/${sandboxPathId(id)}/computeruse/stop`, signal);
     },
     async sshAccess(id, signal) {
-      const response = await send("POST", `${sandboxes}/${sandboxId(id)}/ssh-access`, signal);
-      return (await read(response, SshAccess)).token;
+      const response = await send("POST", `${sandboxes}/${sandboxPathId(id)}/ssh-access`, signal);
+      return (await readDaytonaJson(response, SshAccess)).token;
     },
   };
 }

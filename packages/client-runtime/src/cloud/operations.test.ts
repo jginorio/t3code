@@ -198,3 +198,107 @@ describe("device cloud operations", () => {
     expect(machines.getSnapshot()).toMatchObject({ machines: [], forwards: {} });
   });
 });
+
+function setupMac(issuance: string) {
+  const machine: CloudMachine = { id: "mac", name: "Workspace", state: "running", os: "macos" };
+  const reserved = {
+    id: "res",
+    status: "active",
+    model: "m4",
+    region: "us",
+    periodEnd: null,
+    free: null,
+  };
+  const reserve = vi.fn(async () => reserved);
+  const quote = vi.fn(async () => null);
+  const reservations = vi.fn(async () => [reserved]);
+  const provider = {
+    id: "fake",
+    list: async () => [machine],
+    status: async () => machine,
+    start: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    destroy: async () => {},
+    create: vi.fn(async () => machine),
+    exec: vi.fn(async (_id: string, command: string) => {
+      if (command.includes("t3 serve") || command.includes('"$T3_DIR/t3" serve')) {
+        return JSON.stringify({ environmentId: "mac-env" });
+      }
+      if (command === "t3 auth pairing create --json") {
+        return JSON.stringify({ id: issuance, credential: "synthetic" });
+      }
+      throw new Error("Unexpected command");
+    }),
+    getConnection: vi.fn(async () => "https://never-used.example.test"),
+    sshGateway: vi.fn(async () => ({
+      token: "gateway-token",
+      host: "ssh.example.daytona.io",
+      port: 2222,
+    })),
+    macos: { reservations, quote, reserve },
+  } satisfies CloudMachineProvider;
+  const platform = {
+    provider: async () => provider,
+    saveKey: async () => {},
+    reconnect: vi.fn(async () => false),
+    pair: vi.fn(async () => {}),
+    forget: vi.fn(async () => {}),
+    openExternal: vi.fn(async () => {}),
+    forward: vi.fn(async () => 4711),
+    closeForward: vi.fn(async () => {}),
+  };
+  return {
+    provider,
+    platform,
+    reserve,
+    quote,
+    reservations,
+    machines: createCloudMachines(platform),
+  };
+}
+
+describe("macOS cloud operations", () => {
+  it("reaches the server through an SSH tunnel to the Mac's loopback, not a preview URL", async () => {
+    const { machines, provider, platform } = setupMac("mac-tunnel");
+    await machines.open("mac");
+    expect(platform.forward).toHaveBeenCalledWith({
+      machineId: "mac",
+      token: "gateway-token",
+      port: 3773,
+      gateway: { host: "ssh.example.daytona.io", port: 2222 },
+      slot: "server",
+    });
+    expect(provider.getConnection).not.toHaveBeenCalled();
+    expect(platform.pair).toHaveBeenCalledWith(
+      expect.objectContaining({ machineId: "mac", host: "http://127.0.0.1:4711" }),
+      "synthetic",
+    );
+    const bootstrap = provider.exec.mock.calls[0]?.[1] ?? "";
+    expect(bootstrap).toContain("--host 127.0.0.1 --port 3773");
+    expect(bootstrap).not.toContain("0.0.0.0");
+  });
+
+  it("forwards a dev port through the Mac's own gateway", async () => {
+    const { machines, platform } = setupMac("mac-dev-port");
+    await machines.forward("mac", 5173);
+    expect(platform.forward).toHaveBeenCalledWith({
+      machineId: "mac",
+      token: "gateway-token",
+      port: 5173,
+      gateway: { host: "ssh.example.daytona.io", port: 2222 },
+    });
+  });
+
+  it("only reading reservations and prices never reserves; the confirm call does", async () => {
+    const { machines, reserve, quote, reservations } = setupMac("mac-reserve");
+    await machines.refreshReservations();
+    await machines.quoteMac();
+    expect(reservations).toHaveBeenCalledOnce();
+    expect(quote).toHaveBeenCalledOnce();
+    expect(reserve).not.toHaveBeenCalled();
+    expect(machines.getSnapshot().reservations).toHaveLength(1);
+    const input = { model: "m4", region: "us", idempotencyKey: "key" };
+    await machines.reserveMac(input);
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(input, expect.any(AbortSignal));
+  });
+});

@@ -9,6 +9,15 @@ export const cloudMachineStates = {
   error: msg("Error"),
 };
 
+export const macReservationStatuses = {
+  pending_charge: msg("Charging"),
+  pending_mac: msg("Waiting for a Mac"),
+  active: msg("Active"),
+  ending: msg("Ending"),
+  failed: msg("Failed"),
+  unknown: msg("Unknown"),
+};
+
 // Every step a cloud operation reports, for the Settings header and the composer banner alike.
 export const cloudPhaseLabels = {
   loading: msg("Loading…"),
@@ -19,6 +28,7 @@ export const cloudPhaseLabels = {
   pairing: msg("Pairing…"),
   stopping: msg("Stopping…"),
   destroying: msg("Destroying machine…"),
+  reserving: msg("Reserving a Mac…"),
   preview: msg("Opening preview…"),
   desktop: msg("Opening desktop…"),
   forward: msg("Forwarding port…"),

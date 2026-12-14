@@ -1,7 +1,7 @@
 import {
   cloudMachineRegistry,
   createCloudMachines,
-  createDaytonaProvider,
+  createDaytonaCloudProvider,
   createDesktopLeases,
 } from "@t3tools/client-runtime/cloud";
 import { connectionRoutes, type ConnectionCatalogEntry } from "@t3tools/client-runtime/connection";
@@ -93,12 +93,14 @@ export const cloudMachines = createCloudMachines({
         throw new Error("Daytona request failed.");
       }
       init?.signal?.throwIfAborted();
+      const idempotencyKey = new Headers(init?.headers).get("Idempotency-Key");
       let result: Awaited<ReturnType<typeof bridge.request>>;
       try {
         result = await bridge.request({
           method,
           url: String(url),
           ...(typeof init?.body === "string" ? { body: init.body } : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
         });
       } catch {
         // The rejection text can echo the request, so it never reaches the provider.
@@ -108,7 +110,7 @@ export const cloudMachines = createCloudMachines({
       if (result.status < 200 || result.status > 599) throw new Error("Daytona request failed.");
       return new Response(result.body === "" ? null : result.body, { status: result.status });
     };
-    return cloudMachineRegistry([createDaytonaProvider(request)]).get("daytona");
+    return cloudMachineRegistry([createDaytonaCloudProvider(request)]).get("daytona");
   },
   saveKey: (key) => desktop().write(key),
   async reconnect({ machineId, environmentId, host }) {

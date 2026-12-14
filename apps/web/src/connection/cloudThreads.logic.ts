@@ -1,4 +1,8 @@
-import { cloudProviderSupportsDesktop } from "@t3tools/client-runtime/cloud";
+import {
+  cloudProviderSupportsDesktop,
+  reservationHasRoom,
+  type MacReservation,
+} from "@t3tools/client-runtime/cloud";
 
 export const DEFAULT_CLOUD_IDLE_MINUTES = 30;
 
@@ -50,17 +54,53 @@ export function parseCloudPort(text: string): number | null {
   return port >= 3000 && port <= 9999 ? port : null;
 }
 
+/** A reserved Mac a new sandbox can run on right now, or null when none has room. */
+export function usableMacReservation(
+  reservations: readonly MacReservation[] | null,
+  now: number,
+): MacReservation | null {
+  return reservations?.find((reservation) => reservationHasRoom(reservation, now)) ?? null;
+}
+
 /** Why a draft set to Cloud cannot send yet; null when it can, or when it runs locally. */
 export function cloudSendBlock(input: {
   readonly cloudSelected: boolean;
   readonly provisioning: boolean;
   readonly keyChecked: boolean;
   readonly keyConfigured: boolean;
-}): "provisioning" | "missing-key" | "checking" | null {
+  /** A macOS draft also needs a reserved Mac; Linux needs nothing more than the key. */
+  readonly mac?: {
+    readonly reservationsLoaded: boolean;
+    readonly accountSupported: boolean;
+    readonly hasReservation: boolean;
+  };
+}): "provisioning" | "missing-key" | "checking" | "mac-unavailable" | "no-mac" | null {
   if (!input.cloudSelected) return null;
   if (input.provisioning) return "provisioning";
   if (!input.keyChecked) return "checking";
-  return input.keyConfigured ? null : "missing-key";
+  if (!input.keyConfigured) return "missing-key";
+  const { mac } = input;
+  if (mac === undefined) return null;
+  if (!mac.reservationsLoaded) return "checking";
+  if (!mac.accountSupported) return "mac-unavailable";
+  return mac.hasReservation ? null : "no-mac";
+}
+
+const MAC_ENDING_SOON_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Where a Mac reservation stands. When it ends the Mac is wiped with no grace, so anything under
+ * two hours away is worth saying out loud.
+ */
+export function macReservationEnding(
+  periodEnd: string | null,
+  now: number,
+): "ended" | "soon" | "later" | null {
+  if (periodEnd === null) return null;
+  const end = Date.parse(periodEnd);
+  if (!Number.isFinite(end)) return null;
+  if (end <= now) return "ended";
+  return end - now < MAC_ENDING_SOON_MS ? "soon" : "later";
 }
 
 /** Whether a thread can show its machine's desktop: a cloud thread whose provider offers one. */

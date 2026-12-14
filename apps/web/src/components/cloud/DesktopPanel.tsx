@@ -10,15 +10,20 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { usePreviewWebviewConfig } from "~/browser/previewWebviewConfigState";
 import { cloudMachines, desktopLeases, wakeCloudEnvironment } from "~/connection/cloudMachines";
-import { useCloudMachine, useCloudMachinesSnapshot } from "~/state/cloudThreads";
+import { useCloudMachine, useCloudMachineOs, useCloudMachinesSnapshot } from "~/state/cloudThreads";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { cloudPhaseLabels } from "./cloudLabels";
+import { NovncView } from "./NovncView";
 import {
   desktopPanelState,
   desktopShouldStart,
   type DesktopPanelState,
 } from "./desktopPanel.logic";
+
+// A macOS desktop token is minted for 15 minutes (see the macOS driver), so refresh before it lapses.
+const MAC_DESKTOP_TTL_MS = 900_000;
+const MAC_DESKTOP_MARGIN_MS = 120_000;
 
 export function DesktopPanelView(props: {
   readonly state: DesktopPanelState;
@@ -39,7 +44,9 @@ export function DesktopPanelView(props: {
 }) {
   const gt = useGT();
   const { state } = props;
-  if (state === "ready" && props.src !== null && props.webview !== null) {
+  // A Mac's screen is a VNC socket drawn by the app itself; a Linux machine serves a web page.
+  const vnc = props.src?.startsWith("wss:") === true;
+  if (state === "ready" && props.src !== null && (vnc || props.webview !== null)) {
     return (
       <div className="flex h-full min-h-0 flex-col" data-desktop-state="ready">
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
@@ -55,10 +62,12 @@ export function DesktopPanelView(props: {
             <RefreshCwIcon aria-hidden="true" />
             <T>Reconnect</T>
           </Button>
-          <Button size="xs" variant="outline" onClick={props.onOpenInBrowser}>
-            <ExternalLinkIcon aria-hidden="true" />
-            <T>Open in browser</T>
-          </Button>
+          {vnc ? null : (
+            <Button size="xs" variant="outline" onClick={props.onOpenInBrowser}>
+              <ExternalLinkIcon aria-hidden="true" />
+              <T>Open in browser</T>
+            </Button>
+          )}
           <Button
             size="xs"
             variant="ghost-destructive"
@@ -70,27 +79,39 @@ export function DesktopPanelView(props: {
           </Button>
         </div>
         <div className="relative min-h-0 flex-1 bg-black">
-          <webview
-            key={props.loadKey}
-            src={props.src}
-            partition={props.webview.partition}
-            webpreferences={props.webview.webPreferences}
-            aria-label={gt`Cloud machine desktop`}
-            style={{ display: "flex", width: "100%", height: "100%" }}
-            ref={(node) => {
-              if (!node) return;
-              const failed = (event: Event) => {
-                const { errorCode, isMainFrame } = event as Event & {
-                  errorCode?: number;
-                  isMainFrame?: boolean;
+          {vnc ? (
+            <NovncView
+              key={props.loadKey}
+              url={props.src}
+              viewOnly={props.viewOnly}
+              label={gt`Cloud machine desktop`}
+              onDisconnected={(clean) => {
+                if (!clean) props.onLoadFailed();
+              }}
+            />
+          ) : props.webview === null ? null : (
+            <webview
+              key={props.loadKey}
+              src={props.src}
+              partition={props.webview.partition}
+              webpreferences={props.webview.webPreferences}
+              aria-label={gt`Cloud machine desktop`}
+              style={{ display: "flex", width: "100%", height: "100%" }}
+              ref={(node) => {
+                if (!node) return;
+                const failed = (event: Event) => {
+                  const { errorCode, isMainFrame } = event as Event & {
+                    errorCode?: number;
+                    isMainFrame?: boolean;
+                  };
+                  // -3 is a load another navigation replaced, not a failure.
+                  if (isMainFrame !== false && errorCode !== -3) props.onLoadFailed();
                 };
-                // -3 is a load another navigation replaced, not a failure.
-                if (isMainFrame !== false && errorCode !== -3) props.onLoadFailed();
-              };
-              node.addEventListener("did-fail-load", failed);
-              return () => node.removeEventListener("did-fail-load", failed);
-            }}
-          />
+                node.addEventListener("did-fail-load", failed);
+                return () => node.removeEventListener("did-fail-load", failed);
+              }}
+            />
+          )}
         </div>
       </div>
     );
@@ -149,14 +170,17 @@ export function DesktopPanelView(props: {
 function MachineDesktop({
   environmentId,
   machineId,
+  mac,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machineId: string;
+  readonly mac: boolean;
 }) {
   const messages = useMessages();
   const config = usePreviewWebviewConfig(environmentId);
   const snapshot = useCloudMachinesSnapshot();
   const release = useRef<(() => void) | null>(null);
+  // A Mac's token lives 15 minutes, not an hour, so its link is replaced sooner.
   const [session] = useState(() =>
     createDesktopSession({
       mint: async () => {
@@ -164,6 +188,7 @@ function MachineDesktop({
         if (release.current === null) release.current = desktopLeases.acquire(machineId);
         return cloudMachines.desktopUrl(machineId);
       },
+      ...(mac ? { ttlMs: MAC_DESKTOP_TTL_MS, marginMs: MAC_DESKTOP_MARGIN_MS } : {}),
     }),
   );
   const link: DesktopSessionState = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -172,10 +197,12 @@ function MachineDesktop({
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [latch, setLatch] = useState<{ key: string; src: string } | null>(null);
 
-  const loadKey = `${link.revision}:${viewOnly}`;
+  // A VNC link applies the control mode to the live connection, so only a page link reloads on it.
+  const vncLink = link.url?.startsWith("wss:") === true;
+  const loadKey = vncLink ? `${link.revision}` : `${link.revision}:${viewOnly}`;
   // A silent refresh must not reload a connected view, so the page loads only on a new key.
   if (link.status === "ready" && link.url !== null && latch?.key !== loadKey) {
-    setLatch({ key: loadKey, src: withViewOnly(link.url, viewOnly) });
+    setLatch({ key: loadKey, src: vncLink ? link.url : withViewOnly(link.url, viewOnly) });
   }
 
   const machine = snapshot.machines.find((candidate) => candidate.id === machineId);
@@ -248,12 +275,16 @@ function MachineDesktop({
 
 export function DesktopPanel({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const machine = useCloudMachine(environmentId);
+  const os = useCloudMachineOs(environmentId);
   if (machine === null) return null;
+  // Nothing is started until the machine list names the machine, so a late-known OS only
+  // remounts an idle view, and the session is built with the right link lifetime.
   return (
     <MachineDesktop
-      key={`${environmentId}:${machine.machineId}`}
+      key={`${environmentId}:${machine.machineId}:${os ?? "unknown"}`}
       environmentId={environmentId}
       machineId={machine.machineId}
+      mac={os === "macos"}
     />
   );
 }

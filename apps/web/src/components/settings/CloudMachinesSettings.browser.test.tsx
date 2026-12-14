@@ -1,14 +1,19 @@
-import type { CloudMachine } from "@t3tools/client-runtime/cloud";
+import type { CloudMachine, MacReservation } from "@t3tools/client-runtime/cloud";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import "~/index.css";
 import { CloudMachinesSettingsView, type CloudSettingsActions } from "./CloudMachinesSettings";
 
-function setup(configured: boolean, machines: ReadonlyArray<CloudMachine> = []) {
+function setup(
+  configured: boolean,
+  machines: ReadonlyArray<CloudMachine> = [],
+  reservations: ReadonlyArray<MacReservation> | null = [],
+) {
   const actions = {
     cancel: vi.fn(),
     refresh: vi.fn(async () => {}),
+    refreshReservations: vi.fn(async () => {}),
     saveKey: vi.fn(async () => {}),
     open: vi.fn(async () => {}),
     desktop: vi.fn(async () => {}),
@@ -18,14 +23,25 @@ function setup(configured: boolean, machines: ReadonlyArray<CloudMachine> = []) 
     closeForward: vi.fn(async () => {}),
   } satisfies CloudSettingsActions;
   const onDestroy = vi.fn();
+  const onReserve = vi.fn();
   return {
     actions,
     onDestroy,
+    onReserve,
     ui: (
       <CloudMachinesSettingsView
-        snapshot={{ configured, checked: true, phase: "idle", forwards: {}, machines }}
+        snapshot={{
+          configured,
+          checked: true,
+          phase: "idle",
+          forwards: {},
+          machines,
+          reservations,
+          macAvailable: true,
+        }}
         actions={actions}
         onDestroy={onDestroy}
+        onReserve={onReserve}
       />
     ),
   };
@@ -63,4 +79,52 @@ it("is about setup and cleanup, not creating machines", async () => {
     .getByRole("button", { name: "Destroy…" })
     .click();
   expect(onDestroy).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+});
+
+it("lists Mac reservations read-only and offers the reserve flow", async () => {
+  const { ui, onReserve, actions } = setup(
+    true,
+    [{ id: "mac", name: "app-mac", state: "running", os: "macos" }],
+    [
+      {
+        id: "res-1",
+        status: "active",
+        model: "m4-10c-16g",
+        region: "us",
+        periodEnd: "2999-01-01T12:00:00Z",
+        free: null,
+      },
+      {
+        id: "res-0",
+        status: "released",
+        model: "m4-10c-16g",
+        region: "us",
+        periodEnd: null,
+        free: null,
+      },
+    ],
+  );
+  await using screen = await render(ui);
+  const reservations = screen.getByText("Mac reservations");
+  await expect.element(reservations).toBeVisible();
+  await expect.element(screen.getByText("m4-10c-16g")).toBeVisible();
+  await expect.element(screen.getByText(/us · Active · Ends /)).toBeVisible();
+  // A reservation that ended is history, not something to act on.
+  expect(document.querySelectorAll("[data-mac-reservation]")).toHaveLength(1);
+  expect(onReserve).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Reserve a Mac…" }).click();
+  expect(onReserve).toHaveBeenCalledOnce();
+  // Opening the dialog's trigger never reserves anything by itself.
+  expect(actions.saveKey).not.toHaveBeenCalled();
+  // A Mac is reached through the Desktop surface, so Settings has no external VNC or preview.
+  const mac = screen.getByRole("group", { name: "app-mac" });
+  await expect.element(mac.getByRole("button", { name: "VNC desktop" })).not.toBeInTheDocument();
+  await expect.element(mac.getByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+  await expect.element(mac.getByText(/macOS/)).toBeVisible();
+});
+
+it("says no Mac is reserved when the account has none", async () => {
+  const { ui } = setup(true, [], []);
+  await using screen = await render(ui);
+  await expect.element(screen.getByText("No Mac reserved.")).toBeVisible();
 });

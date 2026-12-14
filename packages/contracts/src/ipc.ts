@@ -1127,6 +1127,8 @@ export const DesktopDaytonaRequest = Schema.Struct({
   method: Schema.Literals(["GET", "POST", "DELETE"]),
   url: Schema.String,
   body: Schema.optionalKey(Schema.String),
+  // Only a Mac reservation purchase carries one, so a retried purchase never charges twice.
+  idempotencyKey: Schema.optionalKey(Schema.String),
 });
 export type DesktopDaytonaRequest = typeof DesktopDaytonaRequest.Type;
 
@@ -1196,6 +1198,8 @@ export interface DesktopBridge {
     readonly machineId: string;
     readonly token: string;
     readonly port: number;
+    readonly gateway?: { readonly host: string; readonly port: number };
+    readonly slot?: "server";
   }) => Promise<number>;
   closeDaytonaForward?: (machineId: string) => Promise<void>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;

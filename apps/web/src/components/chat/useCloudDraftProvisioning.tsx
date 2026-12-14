@@ -1,3 +1,4 @@
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -8,13 +9,17 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { msg, useGT, useMessages } from "gt-react";
-import { CloudIcon, CloudOffIcon } from "lucide-react";
+import { CloudIcon, CloudOffIcon, ServerOffIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 
 import { m } from "~/i18n/messages";
 import { cloudMachines } from "../../connection/cloudMachines";
-import { cloudDraftTags, cloudSendBlock } from "../../connection/cloudThreads.logic";
+import {
+  cloudDraftTags,
+  cloudSendBlock,
+  usableMacReservation,
+} from "../../connection/cloudThreads.logic";
 import {
   useComposerDraftStore,
   type DraftId,
@@ -26,13 +31,16 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
+  draftCloudOsAtom,
   draftCloudStateAtom,
   draftRunTargetAtom,
   readCloudIdleMinutes,
   useCloudKeyCheck,
   useCloudMachineId,
   useCloudMachinesAvailable,
+  useMacReservations,
 } from "../../state/cloudThreads";
+import { openReserveMacDialog } from "../../state/reserveMac";
 import { environmentPresentations } from "../../state/presentation";
 import { cloudPhaseLabels } from "../cloud/cloudLabels";
 import { Button } from "../ui/button";
@@ -77,6 +85,7 @@ export function useCloudDraftProvisioning(input: {
   const available = useCloudMachinesAvailable();
   const draftKey = draftId ?? "";
   const target = useAtomValue(draftRunTargetAtom(draftKey));
+  const os = useAtomValue(draftCloudOsAtom(draftKey));
   const draftState = useAtomValue(draftCloudStateAtom(draftKey));
   const boundMachineId = useCloudMachineId(environmentId);
   const cloudSelected =
@@ -87,6 +96,12 @@ export function useCloudDraftProvisioning(input: {
     !draftThread?.promotedTo;
   const snapshot = useCloudKeyCheck(cloudSelected);
   const keyMissing = cloudSelected && snapshot.checked && !snapshot.configured;
+  const macSelected = cloudSelected && os === "macos";
+  const macState = useMacReservations(macSelected);
+  const nowMinute = useNowMinute();
+  const macReservation = macSelected
+    ? usableMacReservation(macState.reservations, Date.parse(`${nowMinute}Z`))
+    : null;
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { openScratchProject } = useScratchProject();
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
@@ -99,6 +114,15 @@ export function useCloudDraftProvisioning(input: {
     provisioning: draftState.provisioning,
     keyChecked: snapshot.checked,
     keyConfigured: snapshot.configured,
+    ...(macSelected
+      ? {
+          mac: {
+            reservationsLoaded: macState.reservations !== null,
+            accountSupported: macState.macAvailable,
+            hasReservation: macReservation !== null,
+          },
+        }
+      : {}),
   });
   const sendBlockReason =
     block === "provisioning"
@@ -107,7 +131,11 @@ export function useCloudDraftProvisioning(input: {
         ? gt`Add your Daytona API key to use Cloud`
         : block === "checking"
           ? gt`Checking cloud setup`
-          : null;
+          : block === "no-mac"
+            ? gt`No Mac reserved`
+            : block === "mac-unavailable"
+              ? gt`macOS sandboxes are not available on this Daytona account`
+              : null;
 
   const provision = async () => {
     if (draftId === null || draftThread === null) return false;
@@ -123,6 +151,12 @@ export function useCloudDraftProvisioning(input: {
       });
       return false;
     }
+    // A Mac is only ever started on a reservation that already exists; nothing here buys one.
+    const wantsMac = appAtomRegistry.get(draftCloudOsAtom(draftId)) === "macos";
+    const macTarget = wantsMac
+      ? usableMacReservation(cloudMachines.getSnapshot().reservations, Date.now())
+      : null;
+    if (wantsMac && macTarget === null && kept.environmentId === null) return false;
     appAtomRegistry.set(stateAtom, { provisioning: true, environmentId: kept.environmentId });
     const failureTitle = m(msg("Could not start the cloud sandbox"));
     const attempt = async () => {
@@ -136,6 +170,12 @@ export function useCloudDraftProvisioning(input: {
               projectIsScratch: activeProjectIsScratch,
             }),
             autoStopInterval: readCloudIdleMinutes(),
+            ...(macTarget
+              ? {
+                  os: "macos" as const,
+                  reservation: { id: macTarget.id, region: macTarget.region },
+                }
+              : {}),
           });
           if (created === undefined) {
             // A cancel is the user's own choice; only a failure needs saying.
@@ -226,6 +266,20 @@ export function useCloudDraftProvisioning(input: {
       actions: (
         <Button size="xs" variant="ghost" onClick={() => cloudMachines.cancel()}>
           {gt`Cancel`}
+        </Button>
+      ),
+    });
+  } else if (macSelected && block === "no-mac") {
+    bannerItems.push({
+      id: "cloud-no-mac",
+      variant: "warning",
+      group: "environment",
+      icon: <ServerOffIcon />,
+      title: gt`No Mac reserved`,
+      description: gt`Cloud threads on macOS run on a Mac you reserve from Daytona. Reserving is paid and lasts a fixed period. Linux sandboxes are not affected.`,
+      actions: (
+        <Button size="xs" variant="ghost" onClick={() => void openReserveMacDialog()}>
+          {gt`Reserve a Mac…`}
         </Button>
       ),
     });

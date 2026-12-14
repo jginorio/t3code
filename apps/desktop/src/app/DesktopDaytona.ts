@@ -34,7 +34,35 @@ const ForwardInput = Schema.Struct({
   machineId: Schema.NonEmptyString.check(Schema.isTrimmed()),
   token: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,4095}$/u)),
   port: Schema.Int.check(Schema.isBetween({ minimum, maximum })),
+  // A macOS sandbox's own SSH gateway; Linux sandboxes share the default one.
+  gateway: Schema.optionalKey(
+    Schema.Struct({
+      host: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]$/u)),
+      port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+    }),
+  ),
+  // The tunnel that carries the T3 server, so a dev-server forward cannot replace it.
+  slot: Schema.optionalKey(Schema.Literal("server")),
 });
+const defaultGatewayHost = "ssh.app.daytona.io";
+const idempotencyKeyPattern = /^[A-Za-z0-9._-]{1,128}$/u;
+const isDaytonaHostname = (hostname: string) =>
+  ["daytona.com", "daytona.io"].some(
+    (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+  );
+const sandboxId = "[A-Za-z0-9_-]{1,128}";
+const apiRoutes: ReadonlyArray<readonly [method: string, pattern: RegExp]> = [
+  ["GET", /^\/sandboxes$/u],
+  ["POST", /^\/sandboxes\/macos$/u],
+  ["GET", new RegExp(`^/sandboxes/${sandboxId}$`, "u")],
+  ["DELETE", new RegExp(`^/sandboxes/${sandboxId}$`, "u")],
+  ["POST", new RegExp(`^/sandboxes/${sandboxId}/(start|stop|resume|access-token)$`, "u")],
+  ["POST", new RegExp(`^/sandboxes/${sandboxId}/ports/\\d{1,5}/signed-preview-urls$`, "u")],
+  ["GET", /^\/reservations$/u],
+  ["POST", /^\/reservations$/u],
+  ["GET", new RegExp(`^/reservations/${sandboxId}$`, "u")],
+  ["GET", /^\/(mac-catalog|mac-models)$/u],
+];
 const isForwardInput = Schema.is(ForwardInput);
 const isDaytonaRequest = Schema.is(DesktopDaytonaRequest);
 const maximumBody = ByteSize.bytes(2_000_000);
@@ -99,6 +127,32 @@ const make = Effect.gen(function* () {
 
   const hasApiKey = readApiKey.pipe(Effect.map((key) => key !== null));
   const requestError = () => new DesktopDaytonaError({ operation: "request" });
+  // A macOS sandbox's toolbox lives on the proxy host its own record names. A host only counts once
+  // Daytona's API has said so, so the key never follows a URL the renderer made up.
+  const toolboxHosts = new Set(["proxy.app.daytona.io"]);
+  const learnToolboxHosts = (body: string) => {
+    try {
+      const data: unknown = JSON.parse(body);
+      const records =
+        data && typeof data === "object" && "sandboxes" in data && Array.isArray(data.sandboxes)
+          ? data.sandboxes
+          : [data];
+      for (const record of records) {
+        if (!record || typeof record !== "object" || !("toolbox_proxy_url" in record)) continue;
+        if (typeof record.toolbox_proxy_url !== "string") continue;
+        const proxy = new URL(record.toolbox_proxy_url);
+        if (
+          proxy.protocol === "https:" &&
+          !proxy.username &&
+          !proxy.password &&
+          !proxy.port &&
+          isDaytonaHostname(proxy.hostname)
+        ) {
+          toolboxHosts.add(proxy.hostname);
+        }
+      }
+    } catch {}
+  };
   // The key goes only to these routes, so a compromised renderer cannot aim it elsewhere.
   const allowedUrl = (method: string, value: string) => {
     let url: URL;
@@ -108,7 +162,14 @@ const make = Effect.gen(function* () {
       return null;
     }
     if (url.protocol !== "https:" || url.username || url.password) return null;
-    if (url.origin === "https://proxy.app.daytona.io") {
+    if (url.origin === "https://api.daytona.com") {
+      return apiRoutes.some(
+        ([allowed, pattern]) => allowed === method && pattern.test(url.pathname),
+      )
+        ? url
+        : null;
+    }
+    if (!url.port && toolboxHosts.has(url.hostname)) {
       return url.pathname.startsWith("/toolbox/") ? url : null;
     }
     if (url.origin !== "https://app.daytona.io") return null;
@@ -122,10 +183,20 @@ const make = Effect.gen(function* () {
     const url = allowedUrl(input.method, input.url);
     if (!url || (input.body !== undefined && input.body.length > 262_144))
       return yield* requestError();
+    if (
+      input.idempotencyKey !== undefined &&
+      (url.pathname !== "/reservations" || !idempotencyKeyPattern.test(input.idempotencyKey))
+    ) {
+      return yield* requestError();
+    }
     const key = yield* readApiKey;
     if (!key) return yield* requestError();
+    const { idempotencyKey } = input;
     const httpRequest = HttpClientRequest.make(input.method)(url).pipe(
       HttpClientRequest.setHeader("Authorization", `Bearer ${key}`),
+      idempotencyKey === undefined
+        ? (request) => request
+        : HttpClientRequest.setHeader("Idempotency-Key", idempotencyKey),
       input.body === undefined
         ? (request) => request
         : HttpClientRequest.bodyText(input.body, "application/json"),
@@ -144,7 +215,11 @@ const make = Effect.gen(function* () {
       yield* Effect.ignore(body);
       return { status: response.status, body: "" };
     }
-    return { status: response.status, body: yield* body };
+    const text = yield* body;
+    if (url.origin === "https://api.daytona.com" && url.pathname.startsWith("/sandboxes")) {
+      learnToolboxHosts(text);
+    }
+    return { status: response.status, body: text };
   });
 
   const writeApiKey = Effect.fn("DesktopDaytona.writeApiKey")(
@@ -180,7 +255,11 @@ const make = Effect.gen(function* () {
       // excludes any forwards or commands from the user's ssh_config.
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-daytona-" });
       const config = path.join(directory, "config");
-      yield* fs.writeFileString(config, `User ${input.token}\n`, { flag: "wx", mode: 0o600 });
+      yield* fs.writeFileString(
+        config,
+        `User ${input.token}\n${input.gateway ? `Port ${input.gateway.port}\n` : ""}`,
+        { flag: "wx", mode: 0o600 },
+      );
       const child = yield* spawner
         .spawn(
           ChildProcess.make(
@@ -212,7 +291,7 @@ const make = Effect.gen(function* () {
               "-L",
               `${loopback}:${localPort}:${loopback}:${input.port}`,
               "--",
-              "ssh.app.daytona.io",
+              input.gateway?.host ?? defaultGatewayHost,
             ],
             { stdin: "ignore", stderr: "ignore", detached: false, forceKillAfter: "2 seconds" },
           ),
@@ -235,6 +314,7 @@ const make = Effect.gen(function* () {
   const forward = Effect.fn("DesktopDaytona.forward")(function* (input: unknown) {
     // Schema decoding errors can contain the rejected value, including credentials.
     if (!isForwardInput(input)) return yield* forwardError();
+    if (input.gateway && !isDaytonaHostname(input.gateway.host)) return yield* forwardError();
     const window = yield* windows.main;
     if (Option.isNone(window) || window.value.isDestroyed()) return yield* forwardError();
     const renderer = window.value.webContents;
@@ -260,7 +340,11 @@ const make = Effect.gen(function* () {
         yield* child.exitStatus;
       }),
     );
-    const fiber = yield* FiberMap.run(forwards, input.machineId, Effect.raceFirst(closed, run));
+    const fiber = yield* FiberMap.run(
+      forwards,
+      input.slot ? `${input.machineId}:${input.slot}` : input.machineId,
+      Effect.raceFirst(closed, run),
+    );
     return yield* Effect.raceFirst(
       Deferred.await(ready),
       Fiber.await(fiber).pipe(Effect.andThen(Effect.fail(forwardError()))),
@@ -273,7 +357,12 @@ const make = Effect.gen(function* () {
     request,
     writeApiKey,
     forward,
-    close: Effect.fn("DesktopDaytona.close")((machineId) => FiberMap.remove(forwards, machineId)),
+    close: Effect.fn("DesktopDaytona.close")((machineId) =>
+      Effect.all([
+        FiberMap.remove(forwards, machineId),
+        FiberMap.remove(forwards, `${machineId}:server`),
+      ]).pipe(Effect.asVoid),
+    ),
     closeAll: FiberMap.clear(forwards),
   });
 });

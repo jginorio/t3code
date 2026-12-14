@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { CloudOs } from "@t3tools/client-runtime/cloud";
 import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -20,6 +21,12 @@ export type DraftRunTarget = "local" | "cloud";
 // only a choice until the first send, which binds the thread to the sandbox it starts.
 export const draftRunTargetAtom = Atom.family((_draftId: string) =>
   Atom.make<DraftRunTarget>("local").pipe(Atom.keepAlive),
+);
+
+// The machine a cloud draft will start. Like the run target it is only a choice until the first
+// send, after which the sandbox itself says what it runs.
+export const draftCloudOsAtom = Atom.family((_draftId: string) =>
+  Atom.make<CloudOs>("linux").pipe(Atom.keepAlive),
 );
 
 // Set while a draft is waiting on its sandbox, and kept if the draft could not move there, so a
@@ -85,5 +92,24 @@ export function useCloudKeyCheck(enabled: boolean) {
   useEffect(() => {
     if (needsCheck) void cloudMachines.refresh();
   }, [needsCheck]);
+  return snapshot;
+}
+
+/** The operating system of the sandbox an environment runs on; null until Daytona has listed it. */
+export function useCloudMachineOs(environmentId: EnvironmentId | null): CloudOs | null {
+  const machineId = useCloudMachineId(environmentId);
+  const snapshot = useCloudMachinesSnapshot();
+  return snapshot.machines.find((machine) => machine.id === machineId)?.os ?? null;
+}
+
+/** Loads the Mac reservations once the key is known to work, for a view that needs them. */
+export function useMacReservations(enabled: boolean) {
+  const snapshot = useCloudMachinesSnapshot();
+  const needsLoad =
+    enabled && snapshot.configured && snapshot.reservations === null && snapshot.phase === "idle";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks Daytona which Macs are reserved, an external system
+  useEffect(() => {
+    if (needsLoad) void cloudMachines.refreshReservations();
+  }, [needsLoad]);
   return snapshot;
 }

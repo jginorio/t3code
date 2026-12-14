@@ -44,6 +44,18 @@ export const AppleIcon: Icon = (props) => (
   </svg>
 );
 
+// Ubuntu's circle of friends, drawn as a ring with three nodes.
+export const UbuntuIcon: Icon = (props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" {...props}>
+    <circle cx="12" cy="12" r="7.5" strokeWidth="2" />
+    <g fill="currentColor" stroke="none">
+      <circle cx="12" cy="4.5" r="2.4" />
+      <circle cx="5.5" cy="15.75" r="2.4" />
+      <circle cx="18.5" cy="15.75" r="2.4" />
+    </g>
+  </svg>
+);
+
 export const AndroidIcon: Icon = (props) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
     <path

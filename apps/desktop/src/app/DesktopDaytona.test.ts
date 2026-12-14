@@ -61,7 +61,10 @@ const setup = Effect.fn("setup")(function* (
       if (command._tag !== "StandardCommand") return yield* Effect.die("Unexpected pipeline");
       const args = command.args.map(String);
       const config = args[args.indexOf("-F") + 1]!;
-      assert.equal(yield* fs.readFileString(config), `User ${input.token}\n`);
+      assert.match(
+        yield* fs.readFileString(config),
+        new RegExp(`^User ${input.token}\\n(Port \\d+\\n)?$`, "u"),
+      );
       commands.push({ args, config });
       yield* Effect.addFinalizer(() => {
         releases++;
@@ -304,6 +307,115 @@ it.layer(Layer.mergeAll(NodeFileSystem.layer, Path.layer))("DesktopDaytona", (it
       yield* Deferred.await(stopped);
       yield* service.close(input.machineId);
       assert.equal(releases(), 1);
+    }),
+  );
+
+  it.effect("learns a macOS toolbox host only from Daytona's own sandbox record", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ line: string; idempotencyKey: string | undefined }> = [];
+      const httpClient = HttpClient.make((request) =>
+        Effect.sync(() => {
+          const { pathname } = new URL(request.url);
+          calls.push({
+            line: `${request.method} ${new URL(request.url).host}${pathname}`,
+            idempotencyKey: Option.getOrUndefined(Headers.get("idempotency-key")(request.headers)),
+          });
+          const body =
+            pathname === "/sandboxes/mac-1"
+              ? { toolbox_proxy_url: "https://proxy.us.daytona.io/toolbox" }
+              : pathname === "/sandboxes/rogue"
+                ? { toolbox_proxy_url: "https://proxy.daytona.io.evil.test/toolbox" }
+                : {};
+          return HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body)));
+        }),
+      );
+      const { service } = yield* setup("ready", httpClient);
+      yield* service.writeApiKey("test-key");
+      const toolbox = {
+        method: "POST",
+        url: "https://proxy.us.daytona.io/toolbox/mac-1/processes",
+        body: "{}",
+      } as const;
+      yield* Effect.flip(service.request(toolbox));
+      yield* service.request({ method: "GET", url: "https://api.daytona.com/sandboxes/rogue" });
+      yield* Effect.flip(
+        service.request({ ...toolbox, url: "https://proxy.daytona.io.evil.test/toolbox/x" }),
+      );
+      yield* service.request({ method: "GET", url: "https://api.daytona.com/sandboxes/mac-1" });
+      yield* service.request(toolbox);
+      yield* Effect.flip(
+        service.request({ ...toolbox, url: "https://proxy.us.daytona.io:8443/toolbox/x" }),
+      );
+      assert.deepEqual(
+        calls.map(({ line }) => line),
+        [
+          "GET api.daytona.com/sandboxes/rogue",
+          "GET api.daytona.com/sandboxes/mac-1",
+          "POST proxy.us.daytona.io/toolbox/mac-1/processes",
+        ],
+      );
+    }),
+  );
+
+  it.effect("allows the macOS routes and none that could renew or restart a Mac", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ line: string; idempotencyKey: string | undefined }> = [];
+      const httpClient = HttpClient.make((request) =>
+        Effect.sync(() => {
+          calls.push({
+            line: `${request.method} ${new URL(request.url).pathname}`,
+            idempotencyKey: Option.getOrUndefined(Headers.get("idempotency-key")(request.headers)),
+          });
+          return HttpClientResponse.fromWeb(request, new Response("{}"));
+        }),
+      );
+      const { service } = yield* setup("ready", httpClient);
+      yield* service.writeApiKey("test-key");
+      const api = "https://api.daytona.com";
+      for (const request of [
+        { method: "GET", url: `${api}/sandboxes?limit=200` },
+        { method: "POST", url: `${api}/sandboxes/macos`, body: "{}" },
+        { method: "POST", url: `${api}/sandboxes/mac-1/access-token`, body: "{}" },
+        { method: "POST", url: `${api}/sandboxes/mac-1/start` },
+        { method: "DELETE", url: `${api}/sandboxes/mac-1` },
+        { method: "GET", url: `${api}/reservations?limit=100` },
+        { method: "GET", url: `${api}/mac-catalog` },
+        { method: "POST", url: `${api}/reservations`, body: "{}", idempotencyKey: "key-1" },
+      ] as const) {
+        yield* service.request(request);
+      }
+      assert.equal(calls.length, 8);
+      assert.equal(calls.at(-1)?.idempotencyKey, "key-1");
+      assert.isUndefined(calls[0]?.idempotencyKey);
+      const refused = [
+        { method: "POST", url: `${api}/sandboxes/mac-1/restart` },
+        { method: "POST", url: `${api}/reservations/res-1/renew`, body: "{}" },
+        { method: "POST", url: `${api}/reservations/bulk`, body: "{}" },
+        { method: "DELETE", url: `${api}/reservations/res-1` },
+        { method: "GET", url: "https://api.daytona.com.evil.test/reservations" },
+        { method: "POST", url: `${api}/sandboxes/mac-1/start`, idempotencyKey: "key-1" },
+        { method: "POST", url: `${api}/reservations`, idempotencyKey: "bad key" },
+      ] as const;
+      for (const request of refused) yield* Effect.flip(service.request(request));
+      assert.equal(calls.length, 8);
+    }),
+  );
+
+  it.effect("tunnels through a Mac's own gateway and keeps the server tunnel apart", () =>
+    Effect.gen(function* () {
+      const { service, commands, releases } = yield* setup();
+      const gateway = { host: "ssh.us.daytona.io", port: 2222 };
+      yield* service.forward({ ...input, port: 3773, gateway, slot: "server" });
+      assert.equal(commands[0]?.args.at(-1), "ssh.us.daytona.io");
+      yield* service.forward({ ...input, port: 5173, gateway });
+      assert.equal(releases(), 0);
+      yield* Effect.flip(
+        service.forward({ ...input, gateway: { host: "ssh.evil.example", port: 22 } }),
+      );
+      yield* Effect.flip(service.forward({ ...input, gateway: { host: "-oProxy", port: 22 } }));
+      assert.equal(commands.length, 2);
+      yield* service.close(input.machineId);
+      assert.equal(releases(), 2);
     }),
   );
 });

@@ -75,3 +75,21 @@ it("shows progress with a cancel while the sandbox wakes, and the open tunnel", 
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(handlers.onCancel).toHaveBeenCalledOnce();
 });
+
+it("warns before a Mac reservation ends and has no external VNC button", async () => {
+  await using screen = await render(
+    view({ os: "macos", reservation: { periodEnd: "2999-01-01T12:00:00Z", ending: "soon" } }).ui,
+  );
+  await screen.getByRole("button", { name: "Cloud sandbox: Running" }).click();
+  await expect.element(screen.getByText(/Mac reserved until/)).toBeVisible();
+  await expect.element(screen.getByText(/ends in under 2 hours/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "VNC desktop" })).not.toBeInTheDocument();
+});
+
+it("says so once the reservation has ended", async () => {
+  await using screen = await render(
+    view({ os: "macos", reservation: { periodEnd: "2000-01-01T12:00:00Z", ending: "ended" } }).ui,
+  );
+  await screen.getByRole("button", { name: "Cloud sandbox: Running" }).click();
+  await expect.element(screen.getByText(/reservation has ended/)).toBeVisible();
+});
