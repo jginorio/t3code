@@ -401,7 +401,7 @@ export function createDaytonaMacosProvider(
       }
       throw new Error("Invalid Daytona page cursor.");
     },
-    async create({ name, threadId, project, reservation: held }, signal) {
+    async create({ name, threadId, project, reservation: held, env }, signal) {
       // Without an explicit reservation Daytona would pick one, or buy a new one.
       if (!held?.id) throw new NoMacReservationError();
       const response = await send("POST", `${api}/sandboxes/macos`, signal, {
@@ -417,6 +417,7 @@ export function createDaytonaMacosProvider(
           ...(threadId ? { [THREAD_LABEL]: threadId } : {}),
           ...(project ? { [PROJECT_LABEL]: project } : {}),
         },
+        ...(env && Object.keys(env).length > 0 ? { env } : {}),
         ...(previewConnection ? { ports: [{ port: SERVER_PORT, proto: "tcp" }] } : {}),
       });
       const created = await readDaytonaJson(response, Sandbox);
@@ -520,6 +521,34 @@ export function createDaytonaMacosProvider(
       }
       const token = await mintToken(id, ["ssh"], SSH_TOKEN_TTL_SECONDS, signal);
       return { token, host: host.toLowerCase(), port };
+    },
+    async updateEnv(id, update, signal) {
+      const { base } = await toolbox(id, signal);
+      await send("POST", `${base}/${sandboxPathId(id)}/env`, signal, {
+        set: update.set,
+        unset: update.unset,
+      });
+    },
+    async uploadFile(id, path, contents, signal) {
+      const { base } = await toolbox(id, signal);
+      const url = `${base}/${sandboxPathId(id)}/files/upload-v2?path=${encodeURIComponent(path)}`;
+      await send("POST", url, signal, contents, {
+        "Content-Type": "application/octet-stream",
+      });
+    },
+    async setFilePermissions(id, path, permissions, signal) {
+      const { base } = await toolbox(id, signal);
+      const query = new URLSearchParams({ path, mode: permissions.mode });
+      if (permissions.owner) query.set("owner", permissions.owner);
+      await send("POST", `${base}/${sandboxPathId(id)}/files/permissions?${query}`, signal);
+    },
+    async deleteFile(id, path, signal) {
+      const { base } = await toolbox(id, signal);
+      await send(
+        "DELETE",
+        `${base}/${sandboxPathId(id)}/files?path=${encodeURIComponent(path)}`,
+        signal,
+      );
     },
   };
 }

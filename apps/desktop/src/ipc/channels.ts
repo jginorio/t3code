@@ -70,6 +70,10 @@ export const SET_CONNECTION_CATALOG_CHANNEL = "desktop:set-connection-catalog";
 export const HAS_DAYTONA_API_KEY_CHANNEL = "desktop:has-daytona-api-key";
 export const REQUEST_DAYTONA_CHANNEL = "desktop:request-daytona";
 export const WRITE_DAYTONA_API_KEY_CHANNEL = "desktop:write-daytona-api-key";
+export const CLOUD_PROVIDER_CREDENTIAL_STATUS_CHANNEL = "desktop:cloud-provider-credential-status";
+export const CLOUD_PROVIDER_CREDENTIAL_INJECTION_CHANNEL =
+  "desktop:cloud-provider-credential-injection";
+export const WRITE_CLOUD_PROVIDER_CREDENTIAL_CHANNEL = "desktop:write-cloud-provider-credential";
 export const FORWARD_DAYTONA_PORT_CHANNEL = "desktop:forward-daytona-port";
 export const CLOSE_DAYTONA_FORWARD_CHANNEL = "desktop:close-daytona-forward";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";

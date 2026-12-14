@@ -1,7 +1,13 @@
-import { DesktopDaytonaRequest, DesktopDaytonaResponse } from "@t3tools/contracts";
+import {
+  CloudCredentialKindSchema,
+  CloudCredentialStatusSchema,
+  DesktopDaytonaRequest,
+  DesktopDaytonaResponse,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import * as DesktopCloudCredentials from "../../app/DesktopCloudCredentials.ts";
 import * as DesktopDaytona from "../../app/DesktopDaytona.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -27,6 +33,39 @@ export const writeDaytonaApiKey = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: (key) =>
     Effect.flatMap(DesktopDaytona.DesktopDaytona, (daytona) => daytona.writeApiKey(key)),
+});
+
+export const cloudProviderCredentialStatus = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOUD_PROVIDER_CREDENTIAL_STATUS_CHANNEL,
+  payload: Schema.Void,
+  result: CloudCredentialStatusSchema,
+  handler: () =>
+    Effect.flatMap(DesktopCloudCredentials.DesktopCloudCredentials, (store) => store.status),
+});
+
+// Only the cloud machine controller reads this, to inject into a sandbox. Settings never calls it.
+export const cloudProviderCredentialInjection = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOUD_PROVIDER_CREDENTIAL_INJECTION_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Struct({
+    env: Schema.Record(Schema.String, Schema.String),
+    codexAuthJson: Schema.NullOr(Schema.String),
+  }),
+  handler: () =>
+    Effect.flatMap(DesktopCloudCredentials.DesktopCloudCredentials, (store) => store.injection),
+});
+
+export const writeCloudProviderCredential = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WRITE_CLOUD_PROVIDER_CREDENTIAL_CHANNEL,
+  payload: Schema.Struct({
+    kind: CloudCredentialKindSchema,
+    value: Schema.NullOr(Schema.String),
+  }),
+  result: Schema.Void,
+  handler: ({ kind, value }) =>
+    Effect.flatMap(DesktopCloudCredentials.DesktopCloudCredentials, (store) =>
+      store.write(kind, value),
+    ),
 });
 
 export const forwardDaytonaPort = DesktopIpc.makeIpcMethod({

@@ -16,6 +16,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
+import { CloudProviderCredentials } from "./CloudProviderCredentials";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -148,6 +149,7 @@ export function CloudMachinesSettingsView({
               onDestroy={() => onDestroy(machine)}
             />
           ))}
+          <CloudProviderCredentials busy={busy} />
           <div
             className={`${ITEM_ROW_CLASSNAME} flex items-center justify-between gap-2 text-xs text-muted-foreground`}
           >
@@ -163,7 +165,10 @@ export function CloudMachinesSettingsView({
           </div>
         </>
       ) : (
-        <DaytonaKeyForm busy={busy} actions={actions} />
+        <>
+          <DaytonaKeyForm busy={busy} actions={actions} />
+          <CloudProviderCredentials busy={busy} />
+        </>
       )}
     </SettingsSection>
   );

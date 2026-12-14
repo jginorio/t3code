@@ -95,5 +95,25 @@ export function createDaytonaCloudProvider(
       if (!provider.sshGateway) throw new Error("SSH gateway unavailable");
       return provider.sshGateway(id, signal);
     },
+    async updateEnv(id, update, signal) {
+      const provider = await route(id, signal);
+      if (!provider.updateEnv) throw new Error("Environment update unavailable");
+      await provider.updateEnv(id, update, signal);
+    },
+    async uploadFile(id, path, contents, signal) {
+      const provider = await route(id, signal);
+      if (!provider.uploadFile) throw new Error("File upload unavailable");
+      await provider.uploadFile(id, path, contents, signal);
+    },
+    async setFilePermissions(id, path, permissions, signal) {
+      const provider = await route(id, signal);
+      if (!provider.setFilePermissions) throw new Error("File permissions unavailable");
+      await provider.setFilePermissions(id, path, permissions, signal);
+    },
+    async deleteFile(id, path, signal) {
+      const provider = await route(id, signal);
+      if (!provider.deleteFile) throw new Error("File delete unavailable");
+      await provider.deleteFile(id, path, signal);
+    },
   };
 }

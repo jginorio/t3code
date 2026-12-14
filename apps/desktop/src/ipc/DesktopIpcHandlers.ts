@@ -151,6 +151,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(DaytonaIpc.hasDaytonaApiKey);
   yield* ipc.handle(DaytonaIpc.requestDaytona);
   yield* ipc.handle(DaytonaIpc.writeDaytonaApiKey);
+  yield* ipc.handle(DaytonaIpc.cloudProviderCredentialStatus);
+  yield* ipc.handle(DaytonaIpc.cloudProviderCredentialInjection);
+  yield* ipc.handle(DaytonaIpc.writeCloudProviderCredential);
   yield* ipc.handle(DaytonaIpc.forwardDaytonaPort);
   yield* ipc.handle(DaytonaIpc.closeDaytonaForward);
 

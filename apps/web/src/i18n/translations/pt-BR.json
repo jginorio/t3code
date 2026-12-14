@@ -23564,5 +23564,22 @@
   "6b890b5e8e65edcc": "Verificando a sandbox deste thread…",
   "459550d3e3efa08d": "Iniciando o T3…",
   "9052a43b59444afa": "Sandbox pronta.",
-  "4bc54928e9d46471": ["Entre no ", ["provider"], " nesta sandbox para enviar suas mensagens."]
+  "4bc54928e9d46471": ["Entre no ", ["provider"], " nesta sandbox para enviar suas mensagens."],
+  "e8e47aa47f3ed89f": "Não configurado",
+  "c02a896a53253a16": "Substituir valor salvo",
+  "a7e309c97265bc28": "Colar valor",
+  "45611f27adb5fe53": "Token OAuth do Claude Code",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN de claude setup-token. Tem prioridade sobre uma chave de API quando ambos estão definidos.",
+  "c54aab087fcd882f": "Chave de API da Anthropic",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Usada somente quando não há token OAuth salvo.",
+  "b534e138ea0b14ea": "Chave de API do Codex",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY para o Codex.",
+  "b68213a939095107": "Login do ChatGPT no Codex",
+  "369380aac58e0e9c": "Importe ~/.codex/auth.json de uma máquina em que você já entrou com o ChatGPT.",
+  "3876c45ed2d11aa2": "Chave de API do Grok Build / Cursor",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Credenciais do provedor",
+  "6fe90a8fedd910c3": "Salvar credenciais de provedor para sandboxes na nuvem só está disponível no app para desktop.",
+  "98eebe6f6e8bfe59": "Opcional. Novas sandboxes na nuvem iniciam já autenticadas com estas. Os valores ficam neste dispositivo e não são mostrados de novo depois de salvar.",
+  "4f113bb0bc732b3d": "Limpar"
 }

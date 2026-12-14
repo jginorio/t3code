@@ -81,6 +81,8 @@ export interface CloudMachineProvider {
       onPreparingImage?: () => void;
       // Called when the key may not cache an image, so this machine builds its own inline.
       onInlineBuild?: () => void;
+      // Provider logins the sandbox starts with; never put these in labels.
+      env?: Readonly<Record<string, string>>;
     },
     signal: AbortSignal,
   ): Promise<CloudMachine>;
@@ -102,6 +104,23 @@ export interface CloudMachineProvider {
   readonly serverPreview?: boolean;
   // Present when the account may use macOS machines at all.
   readonly macos?: MacControls;
+  // Provider credentials for a running sandbox; omit when the driver cannot write them.
+  updateEnv?(
+    id: string,
+    update: {
+      readonly set: Readonly<Record<string, string>>;
+      readonly unset: ReadonlyArray<string>;
+    },
+    signal: AbortSignal,
+  ): Promise<void>;
+  uploadFile?(id: string, path: string, contents: string, signal: AbortSignal): Promise<void>;
+  setFilePermissions?(
+    id: string,
+    path: string,
+    permissions: { readonly mode: string; readonly owner?: string },
+    signal: AbortSignal,
+  ): Promise<void>;
+  deleteFile?(id: string, path: string, signal: AbortSignal): Promise<void>;
 }
 
 export interface CloudProviderCapabilities {

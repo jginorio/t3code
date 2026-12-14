@@ -23255,5 +23255,22 @@
   "6b890b5e8e65edcc": "Checking for this thread's sandbox…",
   "459550d3e3efa08d": "Starting T3…",
   "9052a43b59444afa": "Sandbox ready.",
-  "4bc54928e9d46471": ["Sign in to ", ["provider"], " on this sandbox to send your messages."]
+  "4bc54928e9d46471": ["Sign in to ", ["provider"], " on this sandbox to send your messages."],
+  "e8e47aa47f3ed89f": "Not configured",
+  "c02a896a53253a16": "Replace saved value",
+  "a7e309c97265bc28": "Paste value",
+  "45611f27adb5fe53": "Claude Code OAuth token",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN from claude setup-token. Wins over an API key when both are set.",
+  "c54aab087fcd882f": "Anthropic API key",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Used only when no OAuth token is saved.",
+  "b534e138ea0b14ea": "Codex API key",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY for Codex.",
+  "b68213a939095107": "Codex ChatGPT login",
+  "369380aac58e0e9c": "Import ~/.codex/auth.json from a machine where you already signed in with ChatGPT.",
+  "3876c45ed2d11aa2": "Grok Build / Cursor API key",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Provider credentials",
+  "6fe90a8fedd910c3": "Saving provider credentials for cloud sandboxes is only available in the desktop app.",
+  "98eebe6f6e8bfe59": "Optional. New cloud sandboxes start signed in with these. Values are stored on this device and never shown again after you save.",
+  "4f113bb0bc732b3d": "Clear"
 }

@@ -183,6 +183,14 @@ const make = Effect.gen(function* () {
     const url = allowedUrl(input.method, input.url);
     if (!url || (input.body !== undefined && input.body.length > 262_144))
       return yield* requestError();
+    const contentType = input.contentType ?? "application/json";
+    // Octet-stream is only for toolbox file uploads so a secret never rides a JSON route.
+    if (
+      contentType === "application/octet-stream" &&
+      (input.method !== "POST" || !/\/files\/upload-v2$/u.test(url.pathname))
+    ) {
+      return yield* requestError();
+    }
     if (
       input.idempotencyKey !== undefined &&
       (url.pathname !== "/reservations" || !idempotencyKeyPattern.test(input.idempotencyKey))
@@ -199,7 +207,7 @@ const make = Effect.gen(function* () {
         : HttpClientRequest.setHeader("Idempotency-Key", idempotencyKey),
       input.body === undefined
         ? (request) => request
-        : HttpClientRequest.bodyText(input.body, "application/json"),
+        : HttpClientRequest.bodyText(input.body, contentType),
     );
     const response = yield* http.execute(httpRequest).pipe(
       Effect.timeout("130 seconds"),

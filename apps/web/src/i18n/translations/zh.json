@@ -21967,5 +21967,22 @@
   "6b890b5e8e65edcc": "正在查找此线程的沙盒…",
   "459550d3e3efa08d": "正在启动 T3…",
   "9052a43b59444afa": "沙盒已就绪。",
-  "4bc54928e9d46471": ["在此沙盒中登录 ", ["provider"], "，以发送你的消息。"]
+  "4bc54928e9d46471": ["在此沙盒中登录 ", ["provider"], "，以发送你的消息。"],
+  "e8e47aa47f3ed89f": "未配置",
+  "c02a896a53253a16": "替换已保存的值",
+  "a7e309c97265bc28": "粘贴值",
+  "45611f27adb5fe53": "Claude Code OAuth 令牌",
+  "a03cf0dcec0e85c7": "来自 claude setup-token 的 CLAUDE_CODE_OAUTH_TOKEN。两者都设置时优先于 API 密钥。",
+  "c54aab087fcd882f": "Anthropic API 密钥",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY。仅在未保存 OAuth 令牌时使用。",
+  "b534e138ea0b14ea": "Codex API 密钥",
+  "521a7f5e3cf597ea": "用于 Codex 的 OPENAI_API_KEY。",
+  "b68213a939095107": "Codex ChatGPT 登录",
+  "369380aac58e0e9c": "从已用 ChatGPT 登录的机器导入 ~/.codex/auth.json。",
+  "3876c45ed2d11aa2": "Grok Build / Cursor API 密钥",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY。",
+  "8c06680e08bac0af": "提供商凭据",
+  "6fe90a8fedd910c3": "仅为桌面应用提供保存云沙盒提供商凭据的功能。",
+  "98eebe6f6e8bfe59": "可选。新的云沙盒会使用这些凭据以已登录状态启动。值保存在此设备上，保存后不会再次显示。",
+  "4f113bb0bc732b3d": "清除"
 }

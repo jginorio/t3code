@@ -23559,5 +23559,22 @@
     "Inicia sesión en ",
     ["provider"],
     " en esta sandbox para enviar tus mensajes."
-  ]
+  ],
+  "e8e47aa47f3ed89f": "No configurado",
+  "c02a896a53253a16": "Reemplazar el valor guardado",
+  "a7e309c97265bc28": "Pegar valor",
+  "45611f27adb5fe53": "Token OAuth de Claude Code",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN de claude setup-token. Tiene prioridad sobre una clave API si ambas están definidas.",
+  "c54aab087fcd882f": "Clave API de Anthropic",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Solo se usa cuando no hay un token OAuth guardado.",
+  "b534e138ea0b14ea": "Clave API de Codex",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY para Codex.",
+  "b68213a939095107": "Inicio de sesión de ChatGPT en Codex",
+  "369380aac58e0e9c": "Importa ~/.codex/auth.json desde una máquina donde ya hayas iniciado sesión con ChatGPT.",
+  "3876c45ed2d11aa2": "Clave API de Grok Build / Cursor",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Credenciales del proveedor",
+  "6fe90a8fedd910c3": "Guardar credenciales de proveedor para sandboxes en la nube solo está disponible en la app de escritorio.",
+  "98eebe6f6e8bfe59": "Opcional. Las sandboxes nuevas en la nube arrancan ya autenticadas con estas. Los valores se guardan en este dispositivo y no se vuelven a mostrar después de guardar.",
+  "4f113bb0bc732b3d": "Borrar"
 }

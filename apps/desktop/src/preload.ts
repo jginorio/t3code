@@ -210,6 +210,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   hasDaytonaApiKey: () => ipcRenderer.invoke(IpcChannels.HAS_DAYTONA_API_KEY_CHANNEL),
   requestDaytona: (request) => ipcRenderer.invoke(IpcChannels.REQUEST_DAYTONA_CHANNEL, request),
   writeDaytonaApiKey: (key) => ipcRenderer.invoke(IpcChannels.WRITE_DAYTONA_API_KEY_CHANNEL, key),
+  cloudProviderCredentialStatus: () =>
+    ipcRenderer.invoke(IpcChannels.CLOUD_PROVIDER_CREDENTIAL_STATUS_CHANNEL),
+  cloudProviderCredentialInjection: () =>
+    ipcRenderer.invoke(IpcChannels.CLOUD_PROVIDER_CREDENTIAL_INJECTION_CHANNEL),
+  writeCloudProviderCredential: (kind, value) =>
+    ipcRenderer.invoke(IpcChannels.WRITE_CLOUD_PROVIDER_CREDENTIAL_CHANNEL, { kind, value }),
   forwardDaytonaPort: (input) =>
     ipcRenderer.invoke(IpcChannels.FORWARD_DAYTONA_PORT_CHANNEL, input),
   closeDaytonaForward: (machineId) =>

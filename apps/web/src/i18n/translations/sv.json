@@ -23396,5 +23396,22 @@
     "Logga in på ",
     ["provider"],
     " i den här sandlådan för att skicka dina meddelanden."
-  ]
+  ],
+  "e8e47aa47f3ed89f": "Inte konfigurerat",
+  "c02a896a53253a16": "Ersätt sparat värde",
+  "a7e309c97265bc28": "Klistra in värde",
+  "45611f27adb5fe53": "Claude Code OAuth-token",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN från claude setup-token. Har företräde framför en API-nyckel när båda är satta.",
+  "c54aab087fcd882f": "Anthropic API-nyckel",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Används bara när ingen OAuth-token är sparad.",
+  "b534e138ea0b14ea": "Codex API-nyckel",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY för Codex.",
+  "b68213a939095107": "Codex ChatGPT-inloggning",
+  "369380aac58e0e9c": "Importera ~/.codex/auth.json från en dator där du redan är inloggad med ChatGPT.",
+  "3876c45ed2d11aa2": "Grok Build- / Cursor-API-nyckel",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Leverantörsuppgifter",
+  "6fe90a8fedd910c3": "Att spara leverantörsuppgifter för molnsandlådor finns bara i skrivbordsappen.",
+  "98eebe6f6e8bfe59": "Valfritt. Nya molnsandlådor startar redan inloggade med dessa. Värden lagras på den här enheten och visas inte igen efter att du sparat.",
+  "4f113bb0bc732b3d": "Rensa"
 }

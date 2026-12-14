@@ -22348,5 +22348,22 @@
   "6b890b5e8e65edcc": "이 스레드의 샌드박스를 확인하는 중…",
   "459550d3e3efa08d": "T3 시작하는 중…",
   "9052a43b59444afa": "샌드박스가 준비되었습니다.",
-  "4bc54928e9d46471": ["메시지를 보내려면 이 샌드박스에서 ", ["provider"], "에 로그인하세요."]
+  "4bc54928e9d46471": ["메시지를 보내려면 이 샌드박스에서 ", ["provider"], "에 로그인하세요."],
+  "e8e47aa47f3ed89f": "구성되지 않음",
+  "c02a896a53253a16": "저장된 값 바꾸기",
+  "a7e309c97265bc28": "값 붙여넣기",
+  "45611f27adb5fe53": "Claude Code OAuth 토큰",
+  "a03cf0dcec0e85c7": "claude setup-token의 CLAUDE_CODE_OAUTH_TOKEN. 둘 다 있으면 API 키보다 우선합니다.",
+  "c54aab087fcd882f": "Anthropic API 키",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. 저장된 OAuth 토큰이 없을 때만 사용됩니다.",
+  "b534e138ea0b14ea": "Codex API 키",
+  "521a7f5e3cf597ea": "Codex용 OPENAI_API_KEY.",
+  "b68213a939095107": "Codex ChatGPT 로그인",
+  "369380aac58e0e9c": "이미 ChatGPT로 로그인한 기기의 ~/.codex/auth.json을 가져옵니다.",
+  "3876c45ed2d11aa2": "Grok Build / Cursor API 키",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "프로바이더 자격 증명",
+  "6fe90a8fedd910c3": "클라우드 샌드박스용 프로바이더 자격 증명 저장은 데스크톱 앱에서만 사용할 수 있습니다.",
+  "98eebe6f6e8bfe59": "선택 사항. 새 클라우드 샌드박스는 이 자격 증명으로 이미 로그인된 상태로 시작됩니다. 값은 이 기기에 저장되며 저장 후에는 다시 표시되지 않습니다.",
+  "4f113bb0bc732b3d": "지우기"
 }

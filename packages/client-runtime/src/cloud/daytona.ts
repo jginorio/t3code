@@ -207,7 +207,7 @@ export function createDaytonaProvider(
       }
     },
     async create(
-      { name, autoStopInterval, snapshot, onPreparingImage, onInlineBuild, threadId, project },
+      { name, autoStopInterval, snapshot, onPreparingImage, onInlineBuild, threadId, project, env },
       signal,
     ) {
       const base = {
@@ -220,6 +220,7 @@ export function createDaytonaProvider(
           ...(project ? { [PROJECT_LABEL]: project } : {}),
         },
         autoStopInterval,
+        ...(env && Object.keys(env).length > 0 ? { env } : {}),
       };
       if (snapshot !== undefined && snapshot !== DEFAULT_SNAPSHOT) {
         return machine(
@@ -297,6 +298,30 @@ export function createDaytonaProvider(
     async sshAccess(id, signal) {
       const response = await send("POST", `${sandboxes}/${sandboxPathId(id)}/ssh-access`, signal);
       return (await readDaytonaJson(response, SshAccess)).token;
+    },
+    async updateEnv(id, update, signal) {
+      await send("POST", `${toolbox}/${sandboxPathId(id)}/env`, signal, {
+        set: update.set,
+        unset: update.unset,
+      });
+    },
+    async uploadFile(id, path, contents, signal) {
+      const url = `${toolbox}/${sandboxPathId(id)}/files/upload-v2?path=${encodeURIComponent(path)}`;
+      await send("POST", url, signal, contents, {
+        "Content-Type": "application/octet-stream",
+      });
+    },
+    async setFilePermissions(id, path, permissions, signal) {
+      const query = new URLSearchParams({ path, mode: permissions.mode });
+      if (permissions.owner) query.set("owner", permissions.owner);
+      await send("POST", `${toolbox}/${sandboxPathId(id)}/files/permissions?${query}`, signal);
+    },
+    async deleteFile(id, path, signal) {
+      await send(
+        "DELETE",
+        `${toolbox}/${sandboxPathId(id)}/files?path=${encodeURIComponent(path)}`,
+        signal,
+      );
     },
   };
 }

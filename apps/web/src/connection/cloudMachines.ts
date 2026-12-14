@@ -3,6 +3,10 @@ import {
   createCloudMachines,
   createDaytonaCloudProvider,
   createDesktopLeases,
+  EMPTY_CLOUD_CREDENTIAL_STATUS,
+  type CloudCredentialKind,
+  type CloudCredentialStatus,
+  type CloudProviderInjection,
 } from "@t3tools/client-runtime/cloud";
 import { connectionRoutes, type ConnectionCatalogEntry } from "@t3tools/client-runtime/connection";
 import { runAtomCommand, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
@@ -34,9 +38,47 @@ function desktop() {
     configured: bridge.hasDaytonaApiKey,
     request: bridge.requestDaytona,
     write: bridge.writeDaytonaApiKey,
+    credentialStatus: bridge.cloudProviderCredentialStatus,
+    credentialInjection: bridge.cloudProviderCredentialInjection,
+    writeCredential: bridge.writeCloudProviderCredential,
     forward: bridge.forwardDaytonaPort,
     close: bridge.closeDaytonaForward,
     open: bridge.openExternal,
+  };
+}
+
+/** True when this desktop build can store provider credentials for cloud sandboxes. */
+export function cloudProviderCredentialsAvailable() {
+  try {
+    const bridge = desktop();
+    return Boolean(bridge.credentialStatus && bridge.writeCredential);
+  } catch {
+    return false;
+  }
+}
+
+export async function readCloudProviderCredentialStatus(): Promise<CloudCredentialStatus> {
+  const bridge = desktop();
+  if (!bridge.credentialStatus) return EMPTY_CLOUD_CREDENTIAL_STATUS;
+  return bridge.credentialStatus();
+}
+
+export async function writeCloudProviderCredential(
+  kind: CloudCredentialKind,
+  value: string | null,
+) {
+  const bridge = desktop();
+  if (!bridge.writeCredential) throw new Error("Cloud provider credentials unavailable");
+  await bridge.writeCredential(kind, value);
+}
+
+async function readCloudProviderInjection(): Promise<CloudProviderInjection> {
+  const bridge = desktop();
+  if (!bridge.credentialInjection) return { env: {}, codexAuthJson: null };
+  const injection = await bridge.credentialInjection();
+  return {
+    env: injection.env,
+    codexAuthJson: injection.codexAuthJson,
   };
 }
 
@@ -93,13 +135,18 @@ export const cloudMachines = createCloudMachines({
         throw new Error("Daytona request failed.");
       }
       init?.signal?.throwIfAborted();
-      const idempotencyKey = new Headers(init?.headers).get("Idempotency-Key");
+      const headers = new Headers(init?.headers);
+      const idempotencyKey = headers.get("Idempotency-Key");
+      const contentType = headers.get("Content-Type");
       let result: Awaited<ReturnType<typeof bridge.request>>;
       try {
         result = await bridge.request({
           method,
           url: String(url),
           ...(typeof init?.body === "string" ? { body: init.body } : {}),
+          ...(contentType === "application/json" || contentType === "application/octet-stream"
+            ? { contentType }
+            : {}),
           ...(idempotencyKey ? { idempotencyKey } : {}),
         });
       } catch {
@@ -113,6 +160,8 @@ export const cloudMachines = createCloudMachines({
     return cloudMachineRegistry([createDaytonaCloudProvider(request)]).get("daytona");
   },
   saveKey: (key) => desktop().write(key),
+  providerCredentials: () =>
+    readCloudProviderInjection().catch(() => ({ env: {}, codexAuthJson: null })),
   async reconnect({ machineId, environmentId, host }) {
     const saved = savedMachine(machineId);
     if (!saved) return false;

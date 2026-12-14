@@ -36,6 +36,10 @@ function setup(initial: CloudMachine["state"] = "running", issuance = "issuance"
   const platform = {
     provider: async () => provider,
     saveKey: async () => {},
+    providerCredentials: async (): Promise<{
+      env: Record<string, string>;
+      codexAuthJson: string | null;
+    }> => ({ env: {}, codexAuthJson: null }),
     reconnect: vi.fn(async () => false),
     pair: vi.fn(async () => {}),
     forget: vi.fn(async () => {}),
@@ -118,6 +122,74 @@ describe("device cloud operations", () => {
     );
     expect(platform.pair).toHaveBeenCalledOnce();
     expect(machines.getSnapshot()).toMatchObject({ configured: true, checked: true });
+  });
+
+  it("injects provider env and Codex auth on create, and re-injects an updated credential on open", async () => {
+    const { machines, provider, platform } = setup("running", "with-creds");
+    const updateEnv = vi.fn(async () => {});
+    const uploadFile = vi.fn(async () => {});
+    const setFilePermissions = vi.fn(async () => {});
+    const cloudProvider = provider as typeof provider & {
+      updateEnv: typeof updateEnv;
+      uploadFile: typeof uploadFile;
+      setFilePermissions: typeof setFilePermissions;
+    };
+    cloudProvider.updateEnv = updateEnv;
+    cloudProvider.uploadFile = uploadFile;
+    cloudProvider.setFilePermissions = setFilePermissions;
+    platform.providerCredentials = async () => ({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "create-token" },
+      codexAuthJson: '{"tokens":{"access":"create-auth"}}',
+    });
+    await machines.create({ name: "Workspace", autoStopInterval: 30 });
+    expect(provider.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "create-token" },
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(updateEnv).toHaveBeenCalledOnce();
+    expect(uploadFile).toHaveBeenCalledWith(
+      "box",
+      ".codex/auth.json",
+      '{"tokens":{"access":"create-auth"}}',
+      expect.any(AbortSignal),
+    );
+    expect(JSON.stringify(provider.create.mock.calls)).not.toMatch(/create-auth|PRIVATE/);
+    expect(JSON.stringify(machines.getSnapshot())).not.toMatch(/create-token|create-auth/);
+
+    platform.providerCredentials = async () => ({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "updated-token" },
+      codexAuthJson: null,
+    });
+    await machines.open("box");
+    expect(updateEnv).toHaveBeenCalledTimes(2);
+    expect(updateEnv.mock.calls.at(1)?.at(1)).toMatchObject({
+      set: { CLAUDE_CODE_OAUTH_TOKEN: "updated-token" },
+    });
+  });
+
+  it("injects nothing when no provider credentials are saved", async () => {
+    const { machines, provider } = setup("running", "no-creds");
+    const updateEnv = vi.fn(async () => {});
+    const cloudProvider = provider as typeof provider & {
+      updateEnv: typeof updateEnv;
+      uploadFile: ReturnType<typeof vi.fn>;
+      setFilePermissions: ReturnType<typeof vi.fn>;
+    };
+    cloudProvider.updateEnv = updateEnv;
+    cloudProvider.uploadFile = vi.fn(async () => {});
+    cloudProvider.setFilePermissions = vi.fn(async () => {});
+    await machines.create({ name: "Workspace", autoStopInterval: 30 });
+    expect(provider.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ env: expect.anything() }),
+      expect.any(AbortSignal),
+    );
+    expect(updateEnv).toHaveBeenCalledWith(
+      "box",
+      { set: {}, unset: expect.any(Array) },
+      expect.any(AbortSignal),
+    );
   });
 
   it("finds a thread's machine by its label, and opens it to its environment", async () => {
@@ -262,6 +334,10 @@ function setupMac(issuance: string) {
   const platform = {
     provider: async () => provider,
     saveKey: async () => {},
+    providerCredentials: async (): Promise<{
+      env: Record<string, string>;
+      codexAuthJson: string | null;
+    }> => ({ env: {}, codexAuthJson: null }),
     reconnect: vi.fn(async () => false),
     pair: vi.fn(async () => {}),
     forget: vi.fn(async () => {}),

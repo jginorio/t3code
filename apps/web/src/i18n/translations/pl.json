@@ -25209,5 +25209,22 @@
     "Zaloguj się do ",
     ["provider"],
     " w tej piaskownicy, aby wysłać wiadomości."
-  ]
+  ],
+  "e8e47aa47f3ed89f": "Nie skonfigurowano",
+  "c02a896a53253a16": "Zastąp zapisaną wartość",
+  "a7e309c97265bc28": "Wklej wartość",
+  "45611f27adb5fe53": "Token OAuth Claude Code",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN z claude setup-token. Ma pierwszeństwo przed kluczem API, gdy oba są ustawione.",
+  "c54aab087fcd882f": "Klucz API Anthropic",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Używany tylko gdy nie zapisano tokenu OAuth.",
+  "b534e138ea0b14ea": "Klucz API Codex",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY dla Codex.",
+  "b68213a939095107": "Logowanie ChatGPT w Codex",
+  "369380aac58e0e9c": "Zaimportuj ~/.codex/auth.json z maszyny, na której jesteś już zalogowany w ChatGPT.",
+  "3876c45ed2d11aa2": "Klucz API Grok Build / Cursor",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Poświadczenia dostawcy",
+  "6fe90a8fedd910c3": "Zapisywanie poświadczeń dostawcy dla piaskownic w chmurze jest dostępne tylko w aplikacji desktopowej.",
+  "98eebe6f6e8bfe59": "Opcjonalne. Nowe piaskownice w chmurze uruchamiają się już zalogowane tymi danymi. Wartości są przechowywane na tym urządzeniu i nie są ponownie wyświetlane po zapisaniu.",
+  "4f113bb0bc732b3d": "Wyczyść"
 }

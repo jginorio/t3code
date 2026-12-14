@@ -23667,5 +23667,22 @@
     "Connectez-vous à ",
     ["provider"],
     " dans cette sandbox pour envoyer vos messages."
-  ]
+  ],
+  "e8e47aa47f3ed89f": "Non configuré",
+  "c02a896a53253a16": "Remplacer la valeur enregistrée",
+  "a7e309c97265bc28": "Coller la valeur",
+  "45611f27adb5fe53": "Jeton OAuth Claude Code",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN issu de claude setup-token. Prioritaire sur une clé API si les deux sont définis.",
+  "c54aab087fcd882f": "Clé API Anthropic",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Utilisée seulement si aucun jeton OAuth n’est enregistré.",
+  "b534e138ea0b14ea": "Clé API Codex",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY pour Codex.",
+  "b68213a939095107": "Connexion ChatGPT Codex",
+  "369380aac58e0e9c": "Importez ~/.codex/auth.json depuis une machine où vous êtes déjà connecté avec ChatGPT.",
+  "3876c45ed2d11aa2": "Clé API Grok Build / Cursor",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Identifiants du fournisseur",
+  "6fe90a8fedd910c3": "L’enregistrement des identifiants fournisseur pour les sandboxes cloud n’est disponible que dans l’app de bureau.",
+  "98eebe6f6e8bfe59": "Facultatif. Les nouvelles sandboxes cloud démarrent déjà connectées avec ces identifiants. Les valeurs sont stockées sur cet appareil et ne sont plus affichées après l’enregistrement.",
+  "4f113bb0bc732b3d": "Effacer"
 }

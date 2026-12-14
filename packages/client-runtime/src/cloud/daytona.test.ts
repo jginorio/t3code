@@ -155,6 +155,29 @@ describe("Daytona environment image", () => {
     );
   });
 
+  it("puts provider env on the create body and never in labels", async () => {
+    const daytona = fakeDaytona({
+      [snapshotRoute]: [[200, { state: "active" }]],
+      "POST /api/sandbox": [[200, sandbox]],
+    });
+    await daytona.provider.create(
+      {
+        ...input,
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "secret-oauth", OPENAI_API_KEY: "secret-openai" },
+      },
+      new AbortController().signal,
+    );
+    const body = daytona.bodyOf("POST /api/sandbox") as {
+      env?: Record<string, string>;
+      labels?: Record<string, string>;
+    };
+    expect(body.env).toEqual({
+      CLAUDE_CODE_OAUTH_TOKEN: "secret-oauth",
+      OPENAI_API_KEY: "secret-openai",
+    });
+    expect(JSON.stringify(body.labels ?? {})).not.toMatch(/secret-/);
+  });
+
   it.each([401, 403])(
     "builds inside the sandbox when the key cannot create snapshots (HTTP %i)",
     async (status) => {

@@ -1127,10 +1127,32 @@ export const DesktopDaytonaRequest = Schema.Struct({
   method: Schema.Literals(["GET", "POST", "DELETE"]),
   url: Schema.String,
   body: Schema.optionalKey(Schema.String),
+  // Octet-stream only for toolbox file uploads; everything else stays JSON.
+  contentType: Schema.optionalKey(
+    Schema.Literals(["application/json", "application/octet-stream"]),
+  ),
   // Only a Mac reservation purchase carries one, so a retried purchase never charges twice.
   idempotencyKey: Schema.optionalKey(Schema.String),
 });
 export type DesktopDaytonaRequest = typeof DesktopDaytonaRequest.Type;
+
+export const CloudCredentialKindSchema = Schema.Literals([
+  "claude-oauth",
+  "anthropic-api-key",
+  "openai-api-key",
+  "codex-auth-json",
+  "cursor-api-key",
+]);
+export type CloudCredentialKind = typeof CloudCredentialKindSchema.Type;
+
+export const CloudCredentialStatusSchema = Schema.Struct({
+  "claude-oauth": Schema.Boolean,
+  "anthropic-api-key": Schema.Boolean,
+  "openai-api-key": Schema.Boolean,
+  "codex-auth-json": Schema.Boolean,
+  "cursor-api-key": Schema.Boolean,
+});
+export type CloudCredentialStatus = typeof CloudCredentialStatusSchema.Type;
 
 export const DesktopDaytonaResponse = Schema.Struct({
   status: Schema.Int,
@@ -1194,6 +1216,17 @@ export interface DesktopBridge {
   hasDaytonaApiKey?: () => Promise<boolean>;
   requestDaytona?: (request: DesktopDaytonaRequest) => Promise<DesktopDaytonaResponse>;
   writeDaytonaApiKey?: (key: string | null) => Promise<void>;
+  /** Which cloud provider credentials are saved; never returns a secret value. */
+  cloudProviderCredentialStatus?: () => Promise<CloudCredentialStatus>;
+  /**
+   * Values to inject into a sandbox. Only the cloud machine controller calls this; Settings never
+   * does, so a saved secret is never rendered back.
+   */
+  cloudProviderCredentialInjection?: () => Promise<{
+    readonly env: Readonly<Record<string, string>>;
+    readonly codexAuthJson: string | null;
+  }>;
+  writeCloudProviderCredential?: (kind: CloudCredentialKind, value: string | null) => Promise<void>;
   forwardDaytonaPort?: (input: {
     readonly machineId: string;
     readonly token: string;

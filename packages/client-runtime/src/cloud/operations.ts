@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { injectCloudProviderCredentials, type CloudProviderInjection } from "./credentials.ts";
 import { lacksScope } from "./daytonaHttp.ts";
 import { MACOS_BOOTSTRAP } from "./macosBootstrap.ts";
 import type {
@@ -63,6 +64,8 @@ export interface CloudRoute {
 interface Platform {
   provider(): Promise<CloudMachineProvider | null>;
   saveKey(key: string | null): Promise<void>;
+  // Provider logins to inject into a sandbox; empty when none are saved.
+  providerCredentials(): Promise<CloudProviderInjection>;
   reconnect(route: CloudRoute): Promise<boolean>;
   pair(route: CloudRoute, credential: string): Promise<void>;
   forget(machineId: string): Promise<void>;
@@ -77,6 +80,29 @@ interface Platform {
     slot?: "server";
   }): Promise<number>;
   closeForward(machineId: string): Promise<void>;
+}
+
+async function applyProviderCredentials(
+  provider: CloudMachineProvider,
+  id: string,
+  injection: CloudProviderInjection,
+  signal: AbortSignal,
+) {
+  if (!provider.updateEnv || !provider.uploadFile || !provider.setFilePermissions) {
+    return;
+  }
+  await injectCloudProviderCredentials(
+    {
+      updateEnv: provider.updateEnv.bind(provider),
+      uploadFile: provider.uploadFile.bind(provider),
+      setFilePermissions: provider.setFilePermissions.bind(provider),
+      ...(provider.deleteFile ? { deleteFile: provider.deleteFile.bind(provider) } : {}),
+      exec: provider.exec.bind(provider),
+    },
+    id,
+    injection,
+    signal,
+  );
 }
 
 async function wakeCloudMachine(
@@ -270,6 +296,8 @@ export function createCloudMachines(platform: Platform) {
   const open = async (id: string) => {
     let environmentId: string | undefined;
     await run("starting", async (provider, signal, phase) => {
+      // Re-apply credentials on wake so a key saved after the sandbox was created still lands.
+      await applyProviderCredentials(provider, id, await platform.providerCredentials(), signal);
       environmentId = await connect(provider, id, platform, signal, phase);
       if (snapshot.machines.length) await reload(provider, signal);
     });
@@ -312,9 +340,13 @@ export function createCloudMachines(platform: Platform) {
         "creating",
         async (provider, signal, phase) => {
           publish({ inlineBuild: false });
+          const credentials = await platform.providerCredentials();
           const machine = await provider.create(
             {
               ...input,
+              ...(Object.keys(credentials.env).length > 0
+                ? { env: credentials.env as Record<string, string> }
+                : {}),
               onPreparingImage: () => phase("preparing"),
               onInlineBuild: () => publish({ inlineBuild: true }),
             },
@@ -322,6 +354,7 @@ export function createCloudMachines(platform: Platform) {
           );
           publish({ machines: [...snapshot.machines, machine] });
           try {
+            await applyProviderCredentials(provider, machine.id, credentials, signal);
             environmentId = await connect(provider, machine.id, platform, signal, phase);
           } catch (error) {
             // A failed or cancelled first connection must not leave paid compute running.

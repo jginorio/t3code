@@ -29,7 +29,7 @@ export type DaytonaSend = (
   method: "GET" | "POST" | "DELETE",
   url: string,
   signal: AbortSignal,
-  body?: object,
+  body?: object | string,
   headers?: Readonly<Record<string, string>>,
 ) => Promise<Response>;
 
@@ -39,16 +39,22 @@ export function createDaytonaSend(request: typeof fetch): DaytonaSend {
     let response: Response;
     try {
       signal.throwIfAborted();
+      const raw = typeof body === "string";
       response = await request(url, {
         method,
         signal,
         credentials: "omit",
         redirect: "error",
         cache: "no-store",
-        ...(body || headers
+        ...(body !== undefined || headers
           ? {
-              headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...headers },
-              ...(body ? { body: JSON.stringify(body) } : {}),
+              headers: {
+                ...(body !== undefined
+                  ? { "Content-Type": raw ? "application/octet-stream" : "application/json" }
+                  : {}),
+                ...headers,
+              },
+              ...(body !== undefined ? { body: raw ? body : JSON.stringify(body) } : {}),
             }
           : {}),
       });

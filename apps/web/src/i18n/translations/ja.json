@@ -22520,5 +22520,22 @@
     "メッセージを送信するには、このサンドボックスで ",
     ["provider"],
     " にサインインしてください。"
-  ]
+  ],
+  "e8e47aa47f3ed89f": "未設定",
+  "c02a896a53253a16": "保存済みの値を置き換え",
+  "a7e309c97265bc28": "値を貼り付け",
+  "45611f27adb5fe53": "Claude Code OAuth トークン",
+  "a03cf0dcec0e85c7": "claude setup-token の CLAUDE_CODE_OAUTH_TOKEN。両方ある場合は API キーより優先されます。",
+  "c54aab087fcd882f": "Anthropic API キー",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY。OAuth トークンが保存されていない場合にのみ使用されます。",
+  "b534e138ea0b14ea": "Codex API キー",
+  "521a7f5e3cf597ea": "Codex 用の OPENAI_API_KEY。",
+  "b68213a939095107": "Codex の ChatGPT ログイン",
+  "369380aac58e0e9c": "すでに ChatGPT でサインインしたマシンから ~/.codex/auth.json をインポートします。",
+  "3876c45ed2d11aa2": "Grok Build / Cursor API キー",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY。",
+  "8c06680e08bac0af": "プロバイダーの認証情報",
+  "6fe90a8fedd910c3": "クラウドサンドボックス用のプロバイダー認証情報の保存はデスクトップアプリでのみ利用できます。",
+  "98eebe6f6e8bfe59": "任意。新しいクラウドサンドボックスはこれらでサインイン済みの状態で起動します。値はこのデバイスに保存され、保存後は再表示されません。",
+  "4f113bb0bc732b3d": "クリア"
 }

@@ -23629,5 +23629,22 @@
     "Melde dich in dieser Sandbox bei ",
     ["provider"],
     " an, um deine Nachrichten zu senden."
-  ]
+  ],
+  "e8e47aa47f3ed89f": "Nicht konfiguriert",
+  "c02a896a53253a16": "Gespeicherten Wert ersetzen",
+  "a7e309c97265bc28": "Wert einfügen",
+  "45611f27adb5fe53": "Claude Code OAuth-Token",
+  "a03cf0dcec0e85c7": "CLAUDE_CODE_OAUTH_TOKEN von claude setup-token. Hat Vorrang vor einem API-Schlüssel, wenn beides gesetzt ist.",
+  "c54aab087fcd882f": "Anthropic-API-Schlüssel",
+  "25c2effa4d081bd8": "ANTHROPIC_API_KEY. Wird nur verwendet, wenn kein OAuth-Token gespeichert ist.",
+  "b534e138ea0b14ea": "Codex-API-Schlüssel",
+  "521a7f5e3cf597ea": "OPENAI_API_KEY für Codex.",
+  "b68213a939095107": "Codex-ChatGPT-Anmeldung",
+  "369380aac58e0e9c": "Importiere ~/.codex/auth.json von einem Gerät, auf dem du dich bereits mit ChatGPT angemeldet hast.",
+  "3876c45ed2d11aa2": "Grok Build- / Cursor-API-Schlüssel",
+  "9ca23ef5d3d571fe": "CURSOR_API_KEY.",
+  "8c06680e08bac0af": "Anbieter-Zugangsdaten",
+  "6fe90a8fedd910c3": "Das Speichern von Anbieter-Zugangsdaten für Cloud-Sandboxes ist nur in der Desktop-App verfügbar.",
+  "98eebe6f6e8bfe59": "Optional. Neue Cloud-Sandboxes starten damit bereits angemeldet. Werte werden auf diesem Gerät gespeichert und nach dem Speichern nicht erneut angezeigt.",
+  "4f113bb0bc732b3d": "Löschen"
 }
