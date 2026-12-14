@@ -20,6 +20,7 @@ import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ClaudeSandboxSignIn } from "../cloud/ClaudeSandboxSignIn";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -154,11 +155,15 @@ export function getProviderStatusMessage(
 
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   environmentId,
+  claudeMachineId,
+  claudeInstanceId,
   onDismiss,
   onOpenProviderSetup,
   status,
 }: {
   environmentId: EnvironmentId;
+  claudeMachineId?: string;
+  claudeInstanceId?: ProviderInstanceId;
   onDismiss: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   status: ServerProvider | null;
@@ -233,9 +238,17 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                   ? gt`Install it and sign in. It takes about a minute.`
                   : gt`Sign in to use it here.`}
               </span>
-              <Button size="xs" onClick={openSetup}>
-                {gt`Set up ${{ provider: providerName }}`}
-              </Button>
+              {claudeMachineId ? (
+                <ClaudeSandboxSignIn
+                  machineId={claudeMachineId}
+                  environmentId={environmentId}
+                  {...(claudeInstanceId ? { instanceId: claudeInstanceId } : {})}
+                />
+              ) : (
+                <Button size="xs" onClick={openSetup}>
+                  {gt`Set up ${{ provider: providerName }}`}
+                </Button>
+              )}
             </div>
           </AlertDescription>
           <AlertAction>
@@ -285,7 +298,13 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               {message}
             </SharedTooltipTrigger>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {onOpenProviderSetup && hasProviderSetup(status) ? (
+              {claudeMachineId ? (
+                <ClaudeSandboxSignIn
+                  machineId={claudeMachineId}
+                  environmentId={environmentId}
+                  {...(claudeInstanceId ? { instanceId: claudeInstanceId } : {})}
+                />
+              ) : onOpenProviderSetup && hasProviderSetup(status) ? (
                 <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
                   <T>Open provider setup</T>
                 </InlineButton>

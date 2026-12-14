@@ -1123,6 +1123,101 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/** A cloud sandbox saved on a bearer route. The provider name is an id, not a vendor API. */
+export const CloudMachineRef = Schema.Struct({
+  provider: Schema.String,
+  machineId: Schema.String,
+});
+export type CloudMachineRef = typeof CloudMachineRef.Type;
+
+/**
+ * Which optional provider credentials are stored. Values never cross this shape:
+ * the desktop keeps them in safeStorage and only reports that each one is set.
+ */
+export const CloudProviderSecretPresence = Schema.Struct({
+  anthropicApiKey: Schema.Boolean,
+  openaiApiKey: Schema.Boolean,
+  codexAuthJson: Schema.Boolean,
+  cursorApiKey: Schema.Boolean,
+});
+export type CloudProviderSecretPresence = typeof CloudProviderSecretPresence.Type;
+
+export const CloudAccountStatus = Schema.Struct({
+  configured: Schema.Boolean,
+  secrets: CloudProviderSecretPresence,
+});
+export type CloudAccountStatus = typeof CloudAccountStatus.Type;
+
+/** A secret field: omitted leaves the saved value, null clears it, a string replaces it. */
+const CloudSecretPatch = Schema.optionalKey(Schema.NullOr(Schema.String));
+
+export const CloudCredentialPatch = Schema.Struct({
+  account: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        accessToken: Schema.String,
+        teamId: Schema.String,
+        projectId: Schema.String,
+      }),
+    ),
+  ),
+  secrets: Schema.optionalKey(
+    Schema.Struct({
+      anthropicApiKey: CloudSecretPatch,
+      openaiApiKey: CloudSecretPatch,
+      codexAuthJson: CloudSecretPatch,
+      cursorApiKey: CloudSecretPatch,
+    }),
+  ),
+});
+export type CloudCredentialPatch = typeof CloudCredentialPatch.Type;
+
+export const CloudMachineState = Schema.Literals([
+  "running",
+  "stopped",
+  "paused",
+  "starting",
+  "stopping",
+  "error",
+  "expired",
+]);
+export type CloudMachineState = typeof CloudMachineState.Type;
+
+export const CloudMachineSnapshot = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  state: CloudMachineState,
+  threadId: Schema.optionalKey(Schema.String),
+  project: Schema.optionalKey(Schema.String),
+});
+export type CloudMachineSnapshot = typeof CloudMachineSnapshot.Type;
+
+export const DesktopCloudCommand = Schema.Union([
+  Schema.Struct({ op: Schema.Literal("list") }),
+  Schema.Struct({
+    op: Schema.Literal("create"),
+    name: Schema.String,
+    autoStopInterval: Schema.Number,
+    threadId: Schema.optionalKey(Schema.String),
+    project: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({ op: Schema.Literal("status"), id: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("start"), id: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("stop"), id: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("destroy"), id: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("exec"), id: Schema.String, command: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("connection"), id: Schema.String, port: Schema.Number }),
+  Schema.Struct({ op: Schema.Literal("expose"), id: Schema.String, port: Schema.Number }),
+  Schema.Struct({ op: Schema.Literal("extend"), id: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("claude-login-start"), id: Schema.String }),
+  Schema.Struct({
+    op: Schema.Literal("claude-login-submit"),
+    id: Schema.String,
+    code: Schema.String.check(Schema.isMaxLength(400)),
+  }),
+]);
+export type DesktopCloudCommand = typeof DesktopCloudCommand.Type;
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1175,6 +1270,14 @@ export interface DesktopBridge {
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
+  /** Desktop builds that can start a cloud sandbox from this machine. */
+  readonly cloudMachines?: boolean;
+  cloudAccountStatus?: () => Promise<CloudAccountStatus>;
+  cloudSaveCredentials?: (patch: CloudCredentialPatch) => Promise<CloudAccountStatus>;
+  cloudCommand?: (command: DesktopCloudCommand) => Promise<unknown>;
+  cloudAbort?: () => Promise<void>;
+  /** Phases of a sandbox create, with no identifiers or secrets. */
+  onCloudProgress?: (listener: (phase: "preparing" | "inline") => void) => () => void;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;

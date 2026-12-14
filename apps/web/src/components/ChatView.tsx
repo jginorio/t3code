@@ -100,7 +100,7 @@ import {
   type AssistantCitation,
   type ResponseContextRecord,
   type ChatFileAttachment,
-  type EnvironmentId,
+  EnvironmentId,
   type MessageId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -307,6 +307,9 @@ import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query"
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
+import { wakeCloudEnvironment } from "~/connection/cloudMachines";
+import { cloudQueueKeyFor, useCloudThread } from "~/connection/cloudThreadProvision";
+import { draftRunTargetAtom, useCloudMachineId } from "../state/cloudThreads";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -452,6 +455,9 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
+import { useCloudDraftProvisioning, useCloudQueueDelivery } from "./chat/useCloudDraftProvisioning";
+import { formatProviderDriverKindLabel } from "../providerModels";
+import { CloudProvisionStatus } from "./cloud/CloudProvisionStatus";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -1551,8 +1557,17 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
-    ?.environmentId;
+  const cloudQueue = useCloudThread(cloudQueueKeyFor(draftId, routeThreadKey));
+  const cloudRunTarget = useAtomValue(draftRunTargetAtom(draftId ?? ""));
+  const cloudSandboxEnvironmentId =
+    cloudRunTarget === "cloud" && cloudQueue.status.kind === "ready"
+      ? EnvironmentId.make(cloudQueue.status.environmentId)
+      : null;
+  // A Cloud draft still lives on the local environment until the sandbox is paired.
+  // Its models have to come from that sandbox, which has the saved provider keys.
+  const providerEnvironmentId =
+    cloudSandboxEnvironmentId ??
+    (activeThread ? activeEnvironment?.environmentId : primaryEnvironment?.environmentId);
   const gitCwd = activeProject
     ? projectScriptCwd({
         project: { cwd: activeProject.workspaceRoot },
@@ -1625,7 +1640,15 @@ export default function ChatView(props: ChatViewProps) {
         return environment ? [environment] : [];
       })
     : EMPTY_AUTO_UPDATE_ENVIRONMENTS;
-  const systemComposerBannerItems = useSystemComposerBanners({
+  const cloudDraft = useCloudDraftProvisioning({
+    draftId,
+    draftThread,
+    activeProject: activeProject ?? null,
+    activeProjectIsScratch,
+    environmentId,
+    routeThreadKey,
+  });
+  const systemBannerItems = useSystemComposerBanners({
     activeEnvironment,
     activeEnvironmentUnavailable,
     activeEnvironmentUnavailableState,
@@ -1635,6 +1658,7 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
+  const systemComposerBannerItems = [...cloudDraft.bannerItems, ...systemBannerItems];
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -1891,8 +1915,12 @@ export default function ChatView(props: ChatViewProps) {
           { ...codexFeedbackMessage(submission, "assistant", messages), runId: null },
         ],
   );
+  const timelineOptimisticMessages =
+    cloudDraft.pendingMessages.length === 0
+      ? optimisticUserMessages
+      : [...optimisticUserMessages, ...cloudDraft.pendingMessages];
   const timelineEntriesInput = {
-    optimisticMessages: optimisticUserMessages,
+    optimisticMessages: timelineOptimisticMessages,
     anchoredMessages: anchoredTimelineMessages,
     attachmentUrlById: timelineAttachmentUrlById,
     ...(serverProjection === null
@@ -1918,7 +1946,7 @@ export default function ChatView(props: ChatViewProps) {
     ...timelineEntriesInput,
     visibleTurnItems: serverTimelineRows,
   });
-  const draftTimelineEntries = optimisticUserMessages.map(
+  const draftTimelineEntries = timelineOptimisticMessages.map(
     (message) =>
       ({
         id: message.id,
@@ -2032,6 +2060,17 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const wakeOpenedThread = useStableCallback(() => {
+    if (environmentById.get(environmentId)?.connection.phase !== "connected") {
+      wakeCloudEnvironment(environmentId);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Wake on navigation, never on an idle machine disconnecting.
+  useEffect(() => {
+    if (!backgroundThread && !embedded && currentRouteThreadKeyRef.current === routeThreadKey) {
+      wakeOpenedThread();
+    }
+  }, [backgroundThread, embedded, routeThreadKey, wakeOpenedThread]);
   const ownerDocument = view.document;
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
@@ -3477,7 +3516,8 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, captureDetachedSend } = useComposerSend({
+  const { onSend, captureDetachedSend, sendQueuedCloudMessage } = useComposerSend({
+    cloudQueue: cloudDraft.queue,
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3557,6 +3597,19 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   });
+  const cloudDelivery = useCloudQueueDelivery({
+    queueKey: cloudDraft.queue.key,
+    environmentId,
+    send: sendQueuedCloudMessage,
+    providerSignedOut: activeProviderStatus?.auth.status === "unauthenticated",
+  });
+  const cloudMachineId = useCloudMachineId(environmentId);
+  const claudeSandboxMachineId =
+    cloudMachineId !== null &&
+    activeProviderStatus?.driver === "claudeAgent" &&
+    activeProviderStatus.auth.status === "unauthenticated"
+      ? cloudMachineId
+      : null;
 
   const onWorktreeSetupWorkLocally = () => {
     if (!worktreeSetup || worktreeSetup.phase !== "running" || !draftId) {
@@ -4079,8 +4132,27 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+            <CloudProvisionStatus
+              queueKey={cloudDraft.queue.key}
+              draftId={draftId}
+              environmentId={environmentId}
+              claudeMachineId={cloudDelivery.waitingForSignIn ? claudeSandboxMachineId : null}
+              signInProvider={
+                cloudDelivery.waitingForSignIn && activeProviderStatus
+                  ? activeProviderStatus.displayName?.trim() ||
+                    formatProviderDriverKindLabel(activeProviderStatus.driver)
+                  : null
+              }
+              onOpenSettings={cloudDraft.openSettings}
+            />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
+              claudeMachineId={claudeSandboxMachineId}
+              claudeInstanceId={
+                activeProviderStatus?.driver === "claudeAgent"
+                  ? activeProviderStatus.instanceId
+                  : null
+              }
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
@@ -4363,6 +4435,7 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`Workspace folder missing`
                                         : null) ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
+                                      cloudDraft.sendBlockReason ??
                                       (isEnvironmentChanging
                                         ? gt`Preparing machine`
                                         : isRevertingCheckpoint
